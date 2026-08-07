@@ -1,0 +1,4 @@
+BEGIN;
+	ALTER TABLE products DROP COLUMN IF EXISTS feature_codes;
+	ALTER TABLE products ADD COLUMN IF NOT EXISTS features jsonb;
+COMMIT;

@@ -1,0 +1,1 @@
+ALTER TABLE vehicle_group_variants DROP CONSTRAINT vehicle_group_variants_article_num_key;

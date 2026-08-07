@@ -1,0 +1,8 @@
+.env
+config.json
+deploy/.env
+data/
+agc/
+steklo
+steklo.zip
+prompt

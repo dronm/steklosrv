@@ -1,0 +1,20 @@
+SELECT pg_notify(
+	'ProductParser.Update',
+	json_build_object(
+		'input',
+		json_build_object(
+			'keys',
+			json_build_object(
+				'id',
+				'AGC'
+			)
+		),
+		'result',
+		json_build_object(
+			'rows_affected',
+			1
+		),
+		'query_id',
+		'manual-test'
+	)::text
+);

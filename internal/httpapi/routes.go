@@ -1,0 +1,87 @@
+// Package httpapi
+package httpapi
+
+import (
+	"net/http"
+
+	"github.com/dronm/webapp"
+)
+
+func BuildRoutes() []webapp.Route {
+	routes := make([]webapp.Route, 0)
+	api := webapp.NewGroup("/api", &routes)
+
+	api.GET(
+		"/health",
+		webapp.WithHandler(func(w http.ResponseWriter, r *http.Request) {
+			_ = webapp.WriteJSON(w, http.StatusOK, map[string]any{"ok": true})
+		}),
+	)
+
+	mainMenuRoutes(&api)
+	applicationRouteRoutes(&api)
+
+	progAboutRoutes(&api)
+
+	marketPlaceRoutes(&api)
+	marketPlaceTemplateRoutes(&api)
+	catalogueGroupRoutes(&api)
+	catalogueItemRoutes(&api)
+	textBlockRoutes(&api)
+
+	popularityTypeRoutes(&api)
+	vehicleTypeRoutes(&api)
+	vehicleBrandRoutes(&api)
+	vehicleModelRoutes(&api)
+	vehicleBodyTypeRoutes(&api)
+	vehicleRegionRoutes(&api)
+	vehicleBodyNameRoutes(&api)
+	vehiclePriceCategoryRoutes(&api)
+	vehicleModelGenerationRoutes(&api)
+	vehicleRoutes(&api)
+	vehicleGroupRoutes(&api)
+	vehicleGroupVariantRoutes(&api)
+	vehicleGroupBodyRoutes(&api)
+	vehicleGroupVariantTwinRoutes(&api)
+	vehicleGroupGlassRoutes(&api)
+	vehicleGroupProductDistributionRoutes(&api)
+
+	productBrandRoutes(&api)
+	productClassRoutes(&api)
+	productKindRoutes(&api)
+	supplierRoutes(&api)
+	countryRoutes(&api)
+	glassManufacturingTypeRoutes(&api)
+	eurocodeGlassTypeRoutes(&api)
+	glassMountTypeRoutes(&api)
+	vehicleSteeringPositionRoutes(&api)
+	sunStripColorRoutes(&api)
+	glassColorRoutes(&api)
+	glassChangeRoutes(&api)
+	glassFeatureRoutes(&api)
+	glassFeaturePanelItemRoutes(&api)
+	vehicleGroupGlassSummaryColumnRoutes(&api)
+	glassFeatureParameterRoutes(&api)
+	glassFeatureParameterFeatureRoutes(&api)
+	glassFeatureParameterValueRoutes(&api)
+	originalManufactureRoutes(&api)
+	productBrandArticleRoutes(&api)
+	productFieldOverrideRoutes(&api)
+	productFeatureOverrideRoutes(&api)
+	productFeatureParameterRoutes(&api)
+	productRoutes(&api)
+	productImageRoutes(&api)
+	productVehicleGroupRoutes(&api)
+	productParserRoutes(&api)
+	productParserStatRoutes(&api)
+	productAgcRoutes(&api)
+	productParseResultRoutes(&api)
+	productParseIssueRoutes(&api)
+	productParseCurrentRoutes(&api)
+
+	proxyAIRoutes(&api)
+
+	userRoutes(&api)
+
+	return routes
+}

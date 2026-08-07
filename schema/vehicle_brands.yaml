@@ -1,0 +1,99 @@
+name: VehicleBrand
+table:
+  schema: public
+  name: vehicle_brands
+route: /vehicle-brands
+permissionPrefix: vehicleBrand
+serviceName: VehicleBrand
+sessionRequired: true
+
+keys:
+  - name: id
+    pathName: id
+    type: int
+
+fields:
+  - name: id
+    type: int
+    primaryKey: true
+    required: true
+    dbRequired: true
+    autoIncrement: true
+    serverGenerated: true
+    srvCalc: true
+    alias: Код
+
+  - name: name
+    type: string
+    required: true
+    dbRequired: true
+    alias: Наименование
+    filter: name
+    min: 2
+    max: 250
+    regExp: "^[[:alnum:] _.-]+$"
+
+  - name: name_variants
+    type: string
+    alias: Варианты наименования
+    max: 500
+
+  - name: popularity_type_id
+    type: int
+    nullable: true
+    alias: Тип популярности
+    min: 1
+    max: 1000000
+
+  - name: country_code
+    type: string
+    nullable: true
+    alias: Код страны
+    fix: 2
+    regExp: "^[A-Z]{2}$"
+
+  - name: is_active
+    type: bool
+    required: true
+    dbRequired: true
+    alias: Активен
+    default: "true"
+
+  - name: created_at
+    type: timestamptz
+    json: false
+    filter: created_at
+    alias: Создан
+    dbRequired: true
+    serverGenerated: true
+    srvCalc: true
+    dateType: datetime_tz
+    default: CURRENT_TIMESTAMP
+
+  - name: updated_at
+    type: timestamptz
+    alias: Изменен
+    dbRequired: true
+    serverGenerated: true
+    srvCalc: true
+    dateType: datetime_tz
+    default: CURRENT_TIMESTAMP
+
+crud:
+  create: true
+  list: true
+  detail: true
+  update: true
+  delete: true
+
+test:
+  enabled: true
+  createBody:
+    name: TestID("vehicle_brand")
+    name_variants: "brand alias"
+    country_code: "JP"
+    is_active: true
+  updateBody:
+    name_variants: "updated brand alias"
+  checkUpdatedField: name_variants
+  checkUpdatedValue: "updated brand alias"

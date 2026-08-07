@@ -1,0 +1,194 @@
+BEGIN;
+
+WITH required(permission_code) AS (
+	VALUES
+		('marketPlace.create'),
+		('marketPlace.list'),
+		('marketPlace.detail'),
+		('marketPlace.update'),
+		('marketPlace.delete'),
+
+		('marketPlaceTemplate.create'),
+		('marketPlaceTemplate.list'),
+		('marketPlaceTemplate.detail'),
+		('marketPlaceTemplate.update'),
+		('marketPlaceTemplate.delete'),
+
+		('catalogueGroup.create'),
+		('catalogueGroup.list'),
+		('catalogueGroup.detail'),
+		('catalogueGroup.update'),
+		('catalogueGroup.delete'),
+
+		('catalogueItem.create'),
+		('catalogueItem.list'),
+		('catalogueItem.detail'),
+		('catalogueItem.update'),
+		('catalogueItem.delete'),
+
+		('textBlock.create'),
+		('textBlock.list'),
+		('textBlock.detail'),
+		('textBlock.update'),
+		('textBlock.delete'),
+
+		('popularityType.create'),
+		('popularityType.list'),
+		('popularityType.detail'),
+		('popularityType.update'),
+		('popularityType.delete'),
+
+		('vehicleType.create'),
+		('vehicleType.list'),
+		('vehicleType.detail'),
+		('vehicleType.update'),
+		('vehicleType.delete'),
+
+		('vehicleBrand.create'),
+		('vehicleBrand.list'),
+		('vehicleBrand.detail'),
+		('vehicleBrand.update'),
+		('vehicleBrand.delete'),
+
+		('vehicleModel.create'),
+		('vehicleModel.list'),
+		('vehicleModel.detail'),
+		('vehicleModel.update'),
+		('vehicleModel.delete'),
+
+		('vehicleBodyType.create'),
+		('vehicleBodyType.list'),
+		('vehicleBodyType.detail'),
+		('vehicleBodyType.update'),
+		('vehicleBodyType.delete'),
+
+		('vehicleBodyDoor.create'),
+		('vehicleBodyDoor.list'),
+		('vehicleBodyDoor.detail'),
+		('vehicleBodyDoor.update'),
+		('vehicleBodyDoor.delete'),
+
+		('vehiclePriceCategory.create'),
+		('vehiclePriceCategory.list'),
+		('vehiclePriceCategory.detail'),
+		('vehiclePriceCategory.update'),
+		('vehiclePriceCategory.delete'),
+
+		('vehicleModelGeneration.create'),
+		('vehicleModelGeneration.list'),
+		('vehicleModelGeneration.detail'),
+		('vehicleModelGeneration.update'),
+		('vehicleModelGeneration.delete'),
+
+		('vehicleBody.create'),
+		('vehicleBody.list'),
+		('vehicleBody.detail'),
+		('vehicleBody.update'),
+		('vehicleBody.delete')
+)
+INSERT INTO permissions (
+	code
+)
+SELECT
+	required.permission_code
+FROM required
+ON CONFLICT DO NOTHING;
+
+-- role bindings
+WITH required(permission_code) AS (
+	VALUES
+		('marketPlace.create'),
+		('marketPlace.list'),
+		('marketPlace.detail'),
+		('marketPlace.update'),
+		('marketPlace.delete'),
+
+		('marketPlaceTemplate.create'),
+		('marketPlaceTemplate.list'),
+		('marketPlaceTemplate.detail'),
+		('marketPlaceTemplate.update'),
+		('marketPlaceTemplate.delete'),
+
+		('catalogueGroup.create'),
+		('catalogueGroup.list'),
+		('catalogueGroup.detail'),
+		('catalogueGroup.update'),
+		('catalogueGroup.delete'),
+
+		('catalogueItem.create'),
+		('catalogueItem.list'),
+		('catalogueItem.detail'),
+		('catalogueItem.update'),
+		('catalogueItem.delete'),
+
+		('textBlock.create'),
+		('textBlock.list'),
+		('textBlock.detail'),
+		('textBlock.update'),
+		('textBlock.delete'),
+
+		('popularityType.create'),
+		('popularityType.list'),
+		('popularityType.detail'),
+		('popularityType.update'),
+		('popularityType.delete'),
+
+		('vehicleType.create'),
+		('vehicleType.list'),
+		('vehicleType.detail'),
+		('vehicleType.update'),
+		('vehicleType.delete'),
+
+		('vehicleBrand.create'),
+		('vehicleBrand.list'),
+		('vehicleBrand.detail'),
+		('vehicleBrand.update'),
+		('vehicleBrand.delete'),
+
+		('vehicleModel.create'),
+		('vehicleModel.list'),
+		('vehicleModel.detail'),
+		('vehicleModel.update'),
+		('vehicleModel.delete'),
+
+		('vehicleBodyType.create'),
+		('vehicleBodyType.list'),
+		('vehicleBodyType.detail'),
+		('vehicleBodyType.update'),
+		('vehicleBodyType.delete'),
+
+		('vehicleBodyDoor.create'),
+		('vehicleBodyDoor.list'),
+		('vehicleBodyDoor.detail'),
+		('vehicleBodyDoor.update'),
+		('vehicleBodyDoor.delete'),
+
+		('vehiclePriceCategory.create'),
+		('vehiclePriceCategory.list'),
+		('vehiclePriceCategory.detail'),
+		('vehiclePriceCategory.update'),
+		('vehiclePriceCategory.delete'),
+
+		('vehicleModelGeneration.create'),
+		('vehicleModelGeneration.list'),
+		('vehicleModelGeneration.detail'),
+		('vehicleModelGeneration.update'),
+		('vehicleModelGeneration.delete'),
+
+		('vehicleBody.create'),
+		('vehicleBody.list'),
+		('vehicleBody.detail'),
+		('vehicleBody.update'),
+		('vehicleBody.delete')
+)
+INSERT INTO role_permissions (
+	role_id,
+	permission_code
+)
+SELECT
+	'admin',
+	required.permission_code
+FROM required
+ON CONFLICT DO NOTHING;
+
+COMMIT;

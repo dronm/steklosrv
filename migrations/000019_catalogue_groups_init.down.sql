@@ -1,0 +1,30 @@
+DELETE FROM public.catalogue_groups 
+WHERE code IN (
+	'glass_type',
+	'producer',
+	'producer_addition',
+	'glass_color',
+	'strip_color',
+	'opening_code',
+	'change_code',
+	'euro_option_code',
+	'mounting_type',
+	'heating_type',
+	'camera_count',
+	'camera_shape',
+	'calibration_type',
+	'sensor_shape',
+	'molding_type',
+	'fitment_restriction',
+	'marketing_option',
+	'product_note',
+	'country',
+	'generation_number',
+	'year_short',
+	'body_type',
+	'vehicle_region',
+	'restyling_type',
+	'pricing_mode',
+	'work_condition'
+);
+

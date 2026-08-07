@@ -1,0 +1,1 @@
+delete from client_component_sections;
