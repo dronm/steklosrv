@@ -71,6 +71,7 @@ func NewPostgreSQL(ctx context.Context, conn Querier) (*Resolver, error) {
 func (r *PostgreSQLRepository) FindProductBrand(
 	ctx context.Context,
 	value string,
+	glassManufacturingTypeCode *string,
 ) (ProductBrandReference, error) {
 	value = strings.TrimSpace(value)
 	result := ProductBrandReference{}
@@ -82,6 +83,7 @@ func (r *PostgreSQLRepository) FindProductBrand(
 				id,
 				code,
 				name,
+				brand_group_id,
 				glass_manufacturing_type_code,
 				product_class_code_main,
 				product_class_code_alt
@@ -89,6 +91,14 @@ func (r *PostgreSQLRepository) FindProductBrand(
 			WHERE lower(code) = lower($1)
 				OR lower(name) = lower($1)
 			ORDER BY
+				CASE
+					WHEN $2::text IS NOT NULL
+						AND glass_manufacturing_type_code = $2 THEN 0
+					WHEN $2::text IS NULL
+						AND glass_manufacturing_type_code IS NULL THEN 0
+					WHEN glass_manufacturing_type_code IS NULL THEN 1
+					ELSE 2
+				END,
 				CASE
 					WHEN code = $1 THEN 0
 					WHEN lower(code) = lower($1) THEN 1
@@ -98,10 +108,12 @@ func (r *PostgreSQLRepository) FindProductBrand(
 			LIMIT 1
 		`,
 		value,
+		glassManufacturingTypeCode,
 	).Scan(
 		&result.ID,
 		&result.Code,
 		&result.Name,
+		&result.BrandGroupID,
 		&result.GlassManufacturingTypeCode,
 		&result.ProductClassCodeMain,
 		&result.ProductClassCodeAlt,
@@ -205,18 +217,76 @@ func (r *PostgreSQLRepository) FindProductKind(
 	return result, nil
 }
 
-func (r *PostgreSQLRepository) GlassColorExists(
+func (r *PostgreSQLRepository) FindGlassColorID(
 	ctx context.Context,
 	code string,
-) (bool, error) {
-	return r.referenceExists(ctx, "glass_colors", code)
+	productGroupID int,
+	glassType eurocode.GlassType,
+) (*int, error) {
+	var id int
+	err := r.conn.QueryRow(
+		ctx,
+		`
+			SELECT id
+			FROM public.glass_colors
+			WHERE code = $1
+				AND product_group_id = $2
+				AND eurocode_glass_type_code = $3
+		`,
+		code,
+		productGroupID,
+		string(glassType),
+	).Scan(&id)
+	if errors.Is(err, ds.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf(
+			"query glass color %q for product group %d and glass type %q: %w",
+			code,
+			productGroupID,
+			glassType,
+			err,
+		)
+	}
+
+	return &id, nil
 }
 
-func (r *PostgreSQLRepository) SunStripColorExists(
+func (r *PostgreSQLRepository) FindSunStripColorID(
 	ctx context.Context,
 	code string,
-) (bool, error) {
-	return r.referenceExists(ctx, "sun_strip_colors", code)
+	productBrandGroupID int,
+	glassType eurocode.GlassType,
+) (*int, error) {
+	var id int
+	err := r.conn.QueryRow(
+		ctx,
+		`
+			SELECT id
+			FROM public.sun_strip_colors
+			WHERE code = $1
+				AND product_brand_group_id = $2
+				AND eurocode_glass_type_code = $3
+		`,
+		code,
+		productBrandGroupID,
+		string(glassType),
+	).Scan(&id)
+	if errors.Is(err, ds.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf(
+			"query sun-strip color %q for product brand group %d and glass type %q: %w",
+			code,
+			productBrandGroupID,
+			glassType,
+			err,
+		)
+	}
+
+	return &id, nil
 }
 
 func (r *PostgreSQLRepository) GlassChangeExists(
@@ -224,6 +294,110 @@ func (r *PostgreSQLRepository) GlassChangeExists(
 	code string,
 ) (bool, error) {
 	return r.referenceExists(ctx, "glass_changes", code)
+}
+
+func (r *PostgreSQLRepository) ResolveCameraCalibration(
+	ctx context.Context,
+	rawCalibration string,
+	eurocodeValue string,
+) (*CameraCalibrationResolution, error) {
+	rawCalibration = strings.TrimSpace(rawCalibration)
+	if rawCalibration == "" {
+		return nil, nil
+	}
+
+	result := CameraCalibrationResolution{}
+	err := r.conn.QueryRow(
+		ctx,
+		`
+			WITH matching_vehicle_brands AS (
+				SELECT DISTINCT
+					brand.id AS vehicle_brand_id,
+					brand.name,
+					brand.name_rus,
+					brand.name_variants
+				FROM public.vehicle_groups AS vehicle_group
+				JOIN public.vehicle_models AS model
+					ON model.id = vehicle_group.vehicle_model_id
+				JOIN public.vehicle_brands AS brand
+					ON brand.id = model.vehicle_brand_id
+				WHERE btrim($2) <> ''
+					AND vehicle_group.eurocode IS NOT NULL
+					AND length(btrim(vehicle_group.eurocode)) >= 4
+					AND length(btrim($2)) >= 4
+					AND left(upper(btrim(vehicle_group.eurocode)), 4)
+						= left(upper(btrim($2)), 4)
+			),
+			matching_rules AS (
+				SELECT
+					rule.*,
+					CASE
+						WHEN rule.vehicle_brand_id IS NOT NULL
+							AND EXISTS (
+								SELECT 1
+								FROM matching_vehicle_brands AS brand
+								WHERE brand.vehicle_brand_id = rule.vehicle_brand_id
+							)
+						THEN 3
+						WHEN rule.vehicle_brand_id IS NULL
+							AND rule.vehicle_brand_name IS NOT NULL
+							AND EXISTS (
+								SELECT 1
+								FROM matching_vehicle_brands AS brand
+								WHERE lower(btrim(brand.name)) = lower(btrim(rule.vehicle_brand_name))
+									OR lower(btrim(COALESCE(brand.name_rus, ''))) = lower(btrim(rule.vehicle_brand_name))
+									OR strpos(
+										lower(COALESCE(brand.name_variants, '')),
+										lower(btrim(rule.vehicle_brand_name))
+									) > 0
+							)
+						THEN 2
+						WHEN rule.vehicle_brand_id IS NULL
+							AND rule.vehicle_brand_name IS NULL
+						THEN 1
+						ELSE 0
+					END AS brand_specificity
+				FROM public.camera_calibration_resolution_rules AS rule
+				WHERE rule.is_active
+					AND strpos(
+						regexp_replace(lower(btrim($1)), '\s+', ' ', 'g'),
+						regexp_replace(lower(btrim(rule.agc_calibration_substring)), '\s+', ' ', 'g')
+					) > 0
+			)
+			SELECT
+				value.code,
+				rule.id,
+				rule.vehicle_brand_id,
+				rule.agc_calibration_substring
+			FROM matching_rules AS rule
+			JOIN public.glass_feature_parameter_values AS value
+				ON value.id = rule.calibration_value_id
+			WHERE value.is_active
+				AND value.parameter_code = 'camera_calibration'
+				AND rule.brand_specificity > 0
+			ORDER BY
+				rule.brand_specificity DESC,
+				rule.priority DESC,
+				length(regexp_replace(btrim(rule.agc_calibration_substring), '\s+', ' ', 'g')) DESC,
+				rule.id
+			LIMIT 1
+		`,
+		rawCalibration,
+		eurocodeValue,
+	).Scan(
+		&result.ValueCode,
+		&result.RuleID,
+		&result.VehicleBrandID,
+		&result.AGCCalibrationSubstring,
+	)
+	if errors.Is(err, ds.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("query camera calibration resolution for %q: %w", rawCalibration, err)
+	}
+
+	return &result, nil
 }
 
 func (r *PostgreSQLRepository) ValidateFeatureParameterValues(
@@ -302,7 +476,7 @@ func (r *PostgreSQLRepository) listSunStripCodes(ctx context.Context) ([]string,
 	rows, err := r.conn.Query(
 		ctx,
 		`
-			SELECT code
+			SELECT DISTINCT code
 			FROM public.sun_strip_colors
 			ORDER BY code
 		`,

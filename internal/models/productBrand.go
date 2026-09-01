@@ -17,6 +17,7 @@ type ProductBrand struct {
 	CountryID                  int       `json:"country_id" required:"true"`
 	ProductionCompany          string    `json:"production_company" required:"true"`
 	ProductionCountryID        int       `json:"production_country_id" required:"true"`
+	BrandGroupID               int       `json:"brand_group_id" required:"true"`
 	GlassManufacturingTypeCode *string   `json:"glass_manufacturing_type_code"`
 	ProductClassCodeMain       string    `json:"product_class_code_main" required:"true"`
 	ProductClassCodeAlt        *string   `json:"product_class_code_alt"`

@@ -29,6 +29,7 @@ type Product struct {
 	Brand         string               `json:"brand"`
 	Description   string               `json:"description"`
 	TechnicalData string               `json:"technical_data"`
+	Calibration   string               `json:"calibration"`
 	Options       []string             `json:"options"`
 	ProductType   string               `json:"product_type"`
 	Color         string               `json:"color"`

@@ -1,0 +1,54 @@
+The frontend sends:
+POST /api/vehicle-groups/{vehicleGroupID}/glasses/distribute
+The main logic is here:internal/services/vehicleGroupGlass.go
+
+VehicleGroupGlassService.Distribute:
+
+Validates the selected products.
+Normalizes selected groups, variants, and bodies.
+Creates a distribution snapshot.
+Creates the effective product-to-vehicle-group binding.
+Traverses vehicle_group_variant_twins.
+Creates corresponding bindings for analogue vehicle groups.
+Calls syncProductOffersForBindingIDs.
+
+2. Offer creation
+Offer synchronization is here:internal/services/productOffer.go
+For every binding belonging to an active vehicle group, it creates or updates a row in:product_offers
+The seller article is:
+<vehicle group article>-<product article>
+
+For an inactive vehicle group:
+the product binding is created;
+no offer is created;
+once the group is activated, the offer and drafts are generated automatically.
+
+The title and description columns in product_offers are only the common fallback offer text. 
+They are not the generated marketplace-specific descriptions.
+
+3. Marketplace text generation
+The generator is here: internal/services/productOfferGeneration.go
+
+For every created offer, it:
+Sets generation_state = 'processing'.
+Loads product properties, options, brand, dimensions and OEM numbers.
+Loads applicable vehicle groups, variants, bodies and analogues.
+Selects active templates matching the product kind.
+Loads the immutable snapshot for the template’s current revision.
+Renders the template using internal/cardgen.
+Marks previous drafts as historical.
+Saves the new generated text.
+Sets generation_state = 'ready'.
+
+Currently:
+Avito and Drom windshield templates are active.
+Ozon is inactive.
+Marketplace titles are empty because texts.xlsx does not contain title-generation rules.
+Marketplace descriptions are generated.
+
+If any stage fails, the complete distribution transaction is rolled back.
+
+4. Where generated texts are stored
+
+Generated marketplace texts are stored in:
+product_offer_marketplace_drafts

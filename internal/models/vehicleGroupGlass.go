@@ -50,21 +50,23 @@ type VehicleGroupGlassProductListInput struct {
 
 type VehicleGroupGlassContext struct {
 	VehicleGroupID int                        `json:"vehicle_group_id"`
+	VehicleBrandID int                        `json:"vehicle_brand_id"`
 	Name           string                     `json:"name"`
 	Eurocode       *string                    `json:"eurocode"`
 	Variants       []VehicleGroupGlassVariant `json:"variants"`
 }
 
 type VehicleGroupGlassVariant struct {
-	ID         int                     `json:"id"`
-	Name       string                  `json:"name"`
-	ArticleNum string                  `json:"article_num"`
-	IsBase     bool                    `json:"is_base"`
-	YearFrom   int                     `json:"year_from"`
-	YearTo     *int                    `json:"year_to"`
-	Restyling  int                     `json:"restyling_num"`
-	IsActive   bool                    `json:"is_active"`
-	Bodies     []VehicleGroupGlassBody `json:"bodies"`
+	ID                    int                     `json:"id"`
+	Name                  string                  `json:"name"`
+	ArticleNum            string                  `json:"article_num"`
+	IsBase                bool                    `json:"is_base"`
+	YearFrom              int                     `json:"year_from"`
+	YearTo                *int                    `json:"year_to"`
+	Restyling             int                     `json:"restyling_num"`
+	IsActive              bool                    `json:"is_active"`
+	HasSummaryAnnotations bool                    `json:"has_summary_annotations"`
+	Bodies                []VehicleGroupGlassBody `json:"bodies"`
 }
 
 type VehicleGroupGlassBody struct {
@@ -102,10 +104,12 @@ type VehicleGroupGlassVariantSummaryRequest struct {
 	VehicleGroupVariantID int
 }
 
-type VehicleGroupGlassSummaryCondition struct {
-	ColumnCode string `json:"column_code"`
-	Label      string `json:"label"`
-	Condition  string `json:"condition"`
+type VehicleGroupGlassSummaryAnnotation struct {
+	ColumnCode  string `json:"column_code"`
+	Label       string `json:"label"`
+	Condition   string `json:"condition"`
+	Differences string `json:"differences"`
+	Features    string `json:"features"`
 }
 
 type VehicleGroupGlassSummaryRow struct {
@@ -117,26 +121,28 @@ type VehicleGroupGlassSummaryRow struct {
 }
 
 type VehicleGroupGlassVariantSummary struct {
-	VehicleGroupID        int                                 `json:"vehicle_group_id"`
-	VehicleGroupVariantID int                                 `json:"vehicle_group_variant_id"`
-	Columns               []VehicleGroupGlassSummaryColumn    `json:"columns"`
-	Rows                  []VehicleGroupGlassSummaryRow       `json:"rows"`
-	Conditions            []VehicleGroupGlassSummaryCondition `json:"conditions"`
+	VehicleGroupID        int                                  `json:"vehicle_group_id"`
+	VehicleGroupVariantID int                                  `json:"vehicle_group_variant_id"`
+	Columns               []VehicleGroupGlassSummaryColumn     `json:"columns"`
+	Rows                  []VehicleGroupGlassSummaryRow        `json:"rows"`
+	Annotations           []VehicleGroupGlassSummaryAnnotation `json:"annotations"`
 }
 
-type VehicleGroupGlassSummaryConditionInput struct {
-	ColumnCode string `json:"column_code"`
-	Condition  string `json:"condition"`
+type VehicleGroupGlassSummaryAnnotationInput struct {
+	ColumnCode  string `json:"column_code"`
+	Condition   string `json:"condition"`
+	Differences string `json:"differences"`
+	Features    string `json:"features"`
 }
 
-type VehicleGroupGlassSummaryConditionsInput struct {
-	Items []VehicleGroupGlassSummaryConditionInput `json:"items"`
+type VehicleGroupGlassSummaryAnnotationsInput struct {
+	Items []VehicleGroupGlassSummaryAnnotationInput `json:"items"`
 }
 
-type VehicleGroupGlassSummaryConditionsRequest struct {
+type VehicleGroupGlassSummaryAnnotationsRequest struct {
 	VehicleGroupID        int
 	VehicleGroupVariantID int
-	Input                 VehicleGroupGlassSummaryConditionsInput
+	Input                 VehicleGroupGlassSummaryAnnotationsInput
 }
 
 type VehicleGroupGlassRemoveSummaryClassRequest struct {

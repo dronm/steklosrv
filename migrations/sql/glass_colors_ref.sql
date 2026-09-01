@@ -1,28 +1,19 @@
-
 --DROP FUNCTION glass_colors_ref(glass_colors)
 
 CREATE OR REPLACE FUNCTION glass_colors_ref(glass_colors)
   RETURNS json AS
 $$
-	SELECT 
+	SELECT
 		CASE WHEN $1 IS NULL THEN NULL
 		ELSE
 			json_build_object(
-				'keys', json_build_object('code', $1.code),
-				'descr', COALESCE(
-					NULLIF(btrim($1.name), ''),
-					NULLIF(btrim($1.code), '')
+				'keys', json_build_object('id', $1.id),
+				'descr', concat_ws(
+					' — ',
+					NULLIF(btrim($1.code), ''),
+					NULLIF(btrim($1.name), '')
 				)
 			)
-		END IF;
+		END;
 $$
   LANGUAGE sql VOLATILE COST 100;
-	
-
-
-
-
-
-
-
-

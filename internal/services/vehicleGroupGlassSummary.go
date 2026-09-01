@@ -86,7 +86,7 @@ func (s *VehicleGroupGlassService) Summary(
 	if err != nil {
 		return nil, err
 	}
-	conditions, err := loadVehicleGroupGlassSummaryConditions(
+	annotations, err := loadVehicleGroupGlassSummaryAnnotations(
 		ctx,
 		tx,
 		request.VehicleGroupVariantID,
@@ -114,13 +114,13 @@ func (s *VehicleGroupGlassService) Summary(
 		VehicleGroupVariantID: request.VehicleGroupVariantID,
 		Columns:               columns,
 		Rows:                  rows,
-		Conditions:            conditions,
+		Annotations:           annotations,
 	}, nil
 }
 
-func (s *VehicleGroupGlassService) SaveSummaryConditions(
+func (s *VehicleGroupGlassService) SaveSummaryAnnotations(
 	ctx context.Context,
-	request models.VehicleGroupGlassSummaryConditionsRequest,
+	request models.VehicleGroupGlassSummaryAnnotationsRequest,
 ) (*models.VehicleGroupGlassVariantSummary, error) {
 	if err := s.requireSessionAndDB(); err != nil {
 		return nil, err
@@ -136,13 +136,13 @@ func (s *VehicleGroupGlassService) SaveSummaryConditions(
 
 	poolConn, connID, err := s.DB.GetPrimary(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("get primary connection for subgroup summary conditions: %w", err)
+		return nil, fmt.Errorf("get primary connection for subgroup summary annotations: %w", err)
 	}
 	defer s.DB.Release(poolConn, connID)
 
 	tx, err := poolConn.Conn().Begin(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("begin subgroup summary condition update: %w", err)
+		return nil, fmt.Errorf("begin subgroup summary annotation update: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
@@ -152,7 +152,7 @@ func (s *VehicleGroupGlassService) SaveSummaryConditions(
 		vehicleGroupGlassAdvisoryLockNamespace,
 		request.VehicleGroupID,
 	); err != nil {
-		return nil, fmt.Errorf("lock vehicle group %d summary conditions: %w", request.VehicleGroupID, err)
+		return nil, fmt.Errorf("lock vehicle group %d summary annotations: %w", request.VehicleGroupID, err)
 	}
 
 	if err := validateVehicleGroupSummaryVariant(
@@ -169,26 +169,30 @@ func (s *VehicleGroupGlassService) SaveSummaryConditions(
 		return nil, err
 	}
 
-	items := make(map[string]string, len(request.Input.Items))
+	items := make(map[string]models.VehicleGroupGlassSummaryAnnotationInput, len(request.Input.Items))
 	for _, item := range request.Input.Items {
 		columnCode := strings.TrimSpace(item.ColumnCode)
 		if columnCode == "" {
-			return nil, webapp.BadRequest("summary condition column_code is required", nil)
+			return nil, webapp.BadRequest("summary annotation column_code is required", nil)
 		}
 		if _, ok := validColumns[columnCode]; !ok {
 			return nil, webapp.BadRequest(
-				"summary column cannot have a condition",
+				"summary column cannot have annotations",
 				map[string]any{"column_code": columnCode},
 			)
 		}
-		items[columnCode] = strings.TrimSpace(item.Condition)
+		item.ColumnCode = columnCode
+		item.Condition = strings.TrimSpace(item.Condition)
+		item.Differences = strings.TrimSpace(item.Differences)
+		item.Features = strings.TrimSpace(item.Features)
+		items[columnCode] = item
 	}
 
 	if _, err := tx.Exec(ctx, `
-		DELETE FROM public.vehicle_group_variant_glass_summary_conditions
+		DELETE FROM public.vehicle_group_variant_glass_summary_annotations
 		WHERE vehicle_group_variant_id = $1
 	`, request.VehicleGroupVariantID); err != nil {
-		return nil, fmt.Errorf("replace subgroup summary conditions: %w", err)
+		return nil, fmt.Errorf("replace subgroup summary annotations: %w", err)
 	}
 
 	codes := make([]string, 0, len(items))
@@ -199,22 +203,44 @@ func (s *VehicleGroupGlassService) SaveSummaryConditions(
 		return validColumns[codes[left]] < validColumns[codes[right]]
 	})
 	for _, code := range codes {
+		item := items[code]
 		if _, err := tx.Exec(ctx, `
-			INSERT INTO public.vehicle_group_variant_glass_summary_conditions (
+			INSERT INTO public.vehicle_group_variant_glass_summary_annotations (
 				vehicle_group_variant_id,
 				column_code,
 				condition_text,
+				differences_text,
+				features_text,
 				created_by,
 				updated_by
 			)
-			VALUES ($1, $2, $3, $4, $4)
-		`, request.VehicleGroupVariantID, code, items[code], userID); err != nil {
-			return nil, fmt.Errorf("insert subgroup summary condition %s: %w", code, err)
+			VALUES (
+				$1,
+				$2,
+				NULLIF($3, ''),
+				NULLIF($4, ''),
+				NULLIF($5, ''),
+				$6,
+				$6
+			)
+		`,
+			request.VehicleGroupVariantID,
+			code,
+			item.Condition,
+			item.Differences,
+			item.Features,
+			userID,
+		); err != nil {
+			return nil, fmt.Errorf("insert subgroup summary annotation %s: %w", code, err)
 		}
 	}
 
+	if err := syncProductOffersForVehicleGroupInTx(ctx, tx, request.VehicleGroupID); err != nil {
+		return nil, err
+	}
+
 	if err := tx.Commit(ctx); err != nil {
-		return nil, fmt.Errorf("commit subgroup summary conditions: %w", err)
+		return nil, fmt.Errorf("commit subgroup summary annotations: %w", err)
 	}
 
 	return s.Summary(ctx, models.VehicleGroupGlassVariantSummaryRequest{
@@ -403,6 +429,10 @@ func (s *VehicleGroupGlassService) RemoveSummaryClass(
 	}
 	deletedRows.Close()
 
+	if err := syncProductOffersForBindingIDs(ctx, tx, bindingIDs); err != nil {
+		return nil, err
+	}
+
 	if err := tx.Commit(ctx); err != nil {
 		return nil, fmt.Errorf("commit subgroup class removal: %w", err)
 	}
@@ -513,22 +543,26 @@ func loadConditionableVehicleGroupGlassSummaryColumns(
 	return result, nil
 }
 
-func loadVehicleGroupGlassSummaryConditions(
+func loadVehicleGroupGlassSummaryAnnotations(
 	ctx context.Context,
 	queryer ds.Tx,
 	variantID int,
 	columns []models.VehicleGroupGlassSummaryColumn,
-) ([]models.VehicleGroupGlassSummaryCondition, error) {
+) ([]models.VehicleGroupGlassSummaryAnnotation, error) {
 	rows, err := queryer.Query(ctx, `
-		SELECT condition.column_code, condition.condition_text
-		FROM public.vehicle_group_variant_glass_summary_conditions AS condition
+		SELECT
+			annotation.column_code,
+			COALESCE(annotation.condition_text, ''),
+			COALESCE(annotation.differences_text, ''),
+			COALESCE(annotation.features_text, '')
+		FROM public.vehicle_group_variant_glass_summary_annotations AS annotation
 		JOIN public.vehicle_group_glass_summary_columns AS summary_column
-			ON summary_column.code = condition.column_code
-		WHERE condition.vehicle_group_variant_id = $1
+			ON summary_column.code = annotation.column_code
+		WHERE annotation.vehicle_group_variant_id = $1
 		ORDER BY summary_column.sort_order, summary_column.code
 	`, variantID)
 	if err != nil {
-		return nil, fmt.Errorf("select subgroup summary conditions: %w", err)
+		return nil, fmt.Errorf("select subgroup summary annotations: %w", err)
 	}
 	defer rows.Close()
 
@@ -537,17 +571,22 @@ func loadVehicleGroupGlassSummaryConditions(
 		labels[column.Code] = column.Label
 	}
 
-	result := make([]models.VehicleGroupGlassSummaryCondition, 0)
+	result := make([]models.VehicleGroupGlassSummaryAnnotation, 0)
 	for rows.Next() {
-		var condition models.VehicleGroupGlassSummaryCondition
-		if err := rows.Scan(&condition.ColumnCode, &condition.Condition); err != nil {
-			return nil, fmt.Errorf("scan subgroup summary condition: %w", err)
+		var annotation models.VehicleGroupGlassSummaryAnnotation
+		if err := rows.Scan(
+			&annotation.ColumnCode,
+			&annotation.Condition,
+			&annotation.Differences,
+			&annotation.Features,
+		); err != nil {
+			return nil, fmt.Errorf("scan subgroup summary annotation: %w", err)
 		}
-		condition.Label = labels[condition.ColumnCode]
-		result = append(result, condition)
+		annotation.Label = labels[annotation.ColumnCode]
+		result = append(result, annotation)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate subgroup summary conditions: %w", err)
+		return nil, fmt.Errorf("iterate subgroup summary annotations: %w", err)
 	}
 	return result, nil
 }
@@ -625,7 +664,7 @@ func loadVehicleGroupGlassSummaryRows(
 		LEFT JOIN public.product_brands AS product_brand
 			ON product_brand.id = product.product_brand_id
 		LEFT JOIN public.sun_strip_colors AS sun_strip
-			ON sun_strip.code = product.sun_strip_color_code
+			ON sun_strip.id = product.sun_strip_color_id
 		LEFT JOIN LATERAL (
 			SELECT
 				bool_or(feature_item.value->>'glass_feature_code' = 'rain_sensor') AS rain_sensor,

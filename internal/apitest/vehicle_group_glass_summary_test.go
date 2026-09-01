@@ -88,6 +88,14 @@ func TestVehicleGroupGlassSubgroupSummaryAndClassRemoval(t *testing.T) {
 
 	baseSummary := c.DoJSON(t, http.MethodGet, baseSummaryPath, nil, http.StatusOK)
 	baseRow := requireGlassSummaryClassRow(t, baseSummary, "OEM")
+	context := c.DoJSON(
+		t,
+		http.MethodGet,
+		fmt.Sprintf("/api/vehicle-groups/%d/glasses/context", group.ID),
+		nil,
+		http.StatusOK,
+	)
+	assertVehicleGroupGlassVariantHasSummaryAnnotations(t, context, group.BaseVariantID, false)
 	if got := summaryCell(t, baseRow, "eurocode"); got != eurocodePrefix+"SUMMARY" {
 		t.Fatalf("unexpected summary Eurocode %q", got)
 	}
@@ -104,7 +112,7 @@ func TestVehicleGroupGlassSubgroupSummaryAndClassRemoval(t *testing.T) {
 	c.DoJSON(
 		t,
 		http.MethodPatch,
-		baseSummaryPath+"-conditions",
+		baseSummaryPath+"-annotations",
 		map[string]any{
 			"items": []map[string]any{
 				{
@@ -116,21 +124,57 @@ func TestVehicleGroupGlassSubgroupSummaryAndClassRemoval(t *testing.T) {
 		http.StatusBadRequest,
 	)
 
-	conditionResponse := c.DoJSON(
+	blankAnnotationResponse := c.DoJSON(
 		t,
 		http.MethodPatch,
-		baseSummaryPath+"-conditions",
+		baseSummaryPath+"-annotations",
 		map[string]any{
 			"items": []map[string]any{
 				{
 					"column_code": "wiper_heat",
-					"condition":   "Тестовое условие",
+					"condition":   "",
+					"differences": "",
+					"features":    "",
 				},
 			},
 		},
 		http.StatusOK,
 	)
-	assertGlassSummaryCondition(t, conditionResponse, "wiper_heat", "Тестовое условие")
+	assertGlassSummaryAnnotation(t, blankAnnotationResponse, "wiper_heat", "", "", "")
+	context = c.DoJSON(
+		t,
+		http.MethodGet,
+		fmt.Sprintf("/api/vehicle-groups/%d/glasses/context", group.ID),
+		nil,
+		http.StatusOK,
+	)
+	assertVehicleGroupGlassVariantHasSummaryAnnotations(t, context, group.BaseVariantID, false)
+
+	annotationResponse := c.DoJSON(
+		t,
+		http.MethodPatch,
+		baseSummaryPath+"-annotations",
+		map[string]any{
+			"items": []map[string]any{
+				{
+					"column_code": "wiper_heat",
+					"condition":   "Тестовое условие",
+					"differences": "Тестовые отличия",
+					"features":    "Тестовые особенности",
+				},
+			},
+		},
+		http.StatusOK,
+	)
+	assertGlassSummaryAnnotation(t, annotationResponse, "wiper_heat", "Тестовое условие", "Тестовые отличия", "Тестовые особенности")
+	context = c.DoJSON(
+		t,
+		http.MethodGet,
+		fmt.Sprintf("/api/vehicle-groups/%d/glasses/context", group.ID),
+		nil,
+		http.StatusOK,
+	)
+	assertVehicleGroupGlassVariantHasSummaryAnnotations(t, context, group.BaseVariantID, true)
 
 	firstRemoval := c.DoJSON(
 		t,
@@ -173,6 +217,35 @@ func TestVehicleGroupGlassSubgroupSummaryAndClassRemoval(t *testing.T) {
 		http.StatusOK,
 	)
 	assertCollectionContainsID(t, candidates, productID, true)
+}
+
+func assertVehicleGroupGlassVariantHasSummaryAnnotations(
+	t *testing.T,
+	context map[string]any,
+	variantID int,
+	want bool,
+) {
+	t.Helper()
+
+	variants, ok := context["variants"].([]any)
+	if !ok {
+		t.Fatalf("expected context variants array, got %T", context["variants"])
+	}
+	for _, rawVariant := range variants {
+		variant, ok := rawVariant.(map[string]any)
+		if !ok || IntFromJSON(t, variant, "id") != variantID {
+			continue
+		}
+		got, ok := variant["has_summary_annotations"].(bool)
+		if !ok {
+			t.Fatalf("expected has_summary_annotations boolean for variant %d, got %T", variantID, variant["has_summary_annotations"])
+		}
+		if got != want {
+			t.Fatalf("unexpected has_summary_annotations for variant %d: got %v, want %v", variantID, got, want)
+		}
+		return
+	}
+	t.Fatalf("vehicle group glass variant %d not found in context", variantID)
 }
 
 func requireGlassSummaryClassRow(
@@ -236,17 +309,19 @@ func summaryCell(
 	return value
 }
 
-func assertGlassSummaryCondition(
+func assertGlassSummaryAnnotation(
 	t *testing.T,
 	summary map[string]any,
 	columnCode string,
 	condition string,
+	differences string,
+	features string,
 ) {
 	t.Helper()
 
-	items, ok := summary["conditions"].([]any)
+	items, ok := summary["annotations"].([]any)
 	if !ok {
-		t.Fatalf("expected summary conditions array, got %T", summary["conditions"])
+		t.Fatalf("expected summary annotations array, got %T", summary["annotations"])
 	}
 	for _, rawItem := range items {
 		item, ok := rawItem.(map[string]any)
@@ -256,7 +331,13 @@ func assertGlassSummaryCondition(
 		if item["condition"] != condition {
 			t.Fatalf("unexpected condition for %s: %v", columnCode, item["condition"])
 		}
+		if item["differences"] != differences {
+			t.Fatalf("unexpected differences for %s: %v", columnCode, item["differences"])
+		}
+		if item["features"] != features {
+			t.Fatalf("unexpected features for %s: %v", columnCode, item["features"])
+		}
 		return
 	}
-	t.Fatalf("summary condition %s not found", columnCode)
+	t.Fatalf("summary annotation %s not found", columnCode)
 }

@@ -21,7 +21,7 @@ CREATE OR REPLACE VIEW public.products_list AS
 		,product_brands_ref(product_brand) AS product_brand
 		,product_brands_ref(original_product_brand) AS original_product_brand
 		,product.original_product_brand_id
-		,product.primary_original_num
+		,original_numbers.primary_original_num
 		,COALESCE(product_class.descr, '') AS product_class_descr
 		,product.supplier_id
 		,suppliers_ref(supplier) AS supplier
@@ -34,9 +34,9 @@ CREATE OR REPLACE VIEW public.products_list AS
 		,glass_mount_types_ref(glass_mount_type) AS glass_mount_type
 		,product.vehicle_steering_position_code
 		,vehicle_steering_positions_ref(vehicle_steering_position) AS vehicle_steering_position
-		,product.glass_color_code
+		,product.glass_color_id
 		,glass_colors_ref(glass_color) AS glass_color
-		,product.sun_strip_color_code
+		,product.sun_strip_color_id
 		,sun_strip_colors_ref(sun_strip_color) AS sun_strip_color
 		,product.glass_change_code
 		,glass_changes_ref(glass_change) AS glass_change
@@ -56,7 +56,7 @@ CREATE OR REPLACE VIEW public.products_list AS
 			product_brand.name,
 			original_product_brand.code,
 			original_product_brand.name,
-			product.primary_original_num,
+			original_numbers.search_text,
 			product_class.descr,
 			supplier.name,
 			product.description,
@@ -65,6 +65,7 @@ CREATE OR REPLACE VIEW public.products_list AS
 			glass_manufacturing_type.name,
 			glass_mount_type.name,
 			vehicle_steering_position.name,
+			glass_color.code,
 			glass_color.name,
 			sun_strip_color.name,
 			glass_change.name,
@@ -89,11 +90,25 @@ CREATE OR REPLACE VIEW public.products_list AS
 	LEFT JOIN public.vehicle_steering_positions AS vehicle_steering_position
 		ON vehicle_steering_position.code = product.vehicle_steering_position_code
 	LEFT JOIN public.glass_colors AS glass_color
-		ON glass_color.code = product.glass_color_code
+		ON glass_color.id = product.glass_color_id
 	LEFT JOIN public.sun_strip_colors AS sun_strip_color
-		ON sun_strip_color.code = product.sun_strip_color_code
+		ON sun_strip_color.id = product.sun_strip_color_id
 	LEFT JOIN public.glass_changes AS glass_change
 		ON glass_change.code = product.glass_change_code
+	LEFT JOIN LATERAL (
+		SELECT
+			(array_agg(
+				number.article_num_formatted
+				ORDER BY number.is_primary DESC, number.sort_order, number.id
+			))[1] AS primary_original_num,
+			string_agg(
+				concat_ws(' ', number.article_num, number.article_num_formatted),
+				' '
+				ORDER BY number.sort_order, number.id
+			) AS search_text
+		FROM public.product_original_numbers AS number
+		WHERE number.product_id = product.id
+	) AS original_numbers ON true
 	LEFT JOIN LATERAL (
 		SELECT string_agg(
 			COALESCE(

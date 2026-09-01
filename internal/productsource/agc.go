@@ -17,21 +17,23 @@ func FromAGC(attrs models.ProductAgcAttrs) Product {
 	sourceCode := strings.TrimSpace(attrs.AGCCode)
 
 	return Product{
-		Source:      models.ProductSourceAgcCatalogue,
-		SourceCode:  sourceCode,
-		ArticleNum:  sourceCode,
-		Supplier:    AGCSupplierName,
-		RawEurocode: rawEurocode,
-		Eurocode:    NormalizeAGCEurocode(rawEurocode),
-		Brand:       strings.TrimSpace(attrs.Producer),
-		Description: strings.TrimSpace(attrs.Name),
-		Options:     normalizeStringList(attrs.Options),
-		ProductType: strings.TrimSpace(attrs.ProductType),
-		Color:       strings.TrimSpace(attrs.Color),
-		WidthMM:     cloneFloat64Pointer(attrs.Length),
-		HeightMM:    cloneFloat64Pointer(attrs.Height),
-		WeightKG:    cloneFloat64Pointer(attrs.Weight),
-		SourceURL:   strings.TrimSpace(attrs.Href),
+		Source:        models.ProductSourceAgcCatalogue,
+		SourceCode:    sourceCode,
+		ArticleNum:    sourceCode,
+		Supplier:      AGCSupplierName,
+		RawEurocode:   rawEurocode,
+		Eurocode:      NormalizeAGCEurocode(rawEurocode),
+		Brand:         strings.TrimSpace(attrs.Producer),
+		Description:   strings.TrimSpace(attrs.Name),
+		TechnicalData: strings.TrimSpace(pointerStringValue(attrs.TechData)),
+		Calibration:   strings.TrimSpace(pointerStringValue(attrs.Calibration)),
+		Options:       normalizeStringList(attrs.Options),
+		ProductType:   strings.TrimSpace(attrs.ProductType),
+		Color:         strings.TrimSpace(attrs.Color),
+		WidthMM:       cloneFloat64Pointer(attrs.Length),
+		HeightMM:      cloneFloat64Pointer(attrs.Height),
+		WeightKG:      cloneFloat64Pointer(attrs.Weight),
+		SourceURL:     strings.TrimSpace(attrs.Href),
 	}
 }
 
@@ -49,6 +51,14 @@ func NormalizeAGCEurocode(raw string) string {
 	}
 
 	return value
+}
+
+func pointerStringValue(value *string) string {
+	if value == nil {
+		return ""
+	}
+
+	return *value
 }
 
 func normalizeStringList(values []string) []string {

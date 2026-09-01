@@ -97,12 +97,12 @@ Column definitions are read from `vehicle_group_glass_summary_columns` and retur
 
 The endpoint returns display-ready cell text in a `cells` object keyed by these stable column codes. Business formatting therefore has one server-side implementation.
 
-## 5. Selected columns and conditions
+## 5. Selected columns and annotations
 
 A selected summary column is represented by a row in:
 
 ```text
-vehicle_group_variant_glass_summary_conditions
+vehicle_group_variant_glass_summary_annotations
 ```
 
 Business key:
@@ -111,12 +111,12 @@ Business key:
 (vehicle_group_variant_id, column_code)
 ```
 
-The row stores the condition text and audit users/timestamps. Its existence means the column is selected; an empty condition is valid.
+The row stores optional condition, differences, and features text plus audit users/timestamps. Its existence means the column is selected; all three texts may be empty.
 
-The condition set is replaced atomically through:
+The annotation set is replaced atomically through:
 
 ```http
-PATCH /vehicle-groups/{vehicleGroupID}/glasses/variants/{vehicleGroupVariantID}/summary-conditions
+PATCH /vehicle-groups/{vehicleGroupID}/glasses/variants/{vehicleGroupVariantID}/summary-annotations
 ```
 
 Request:
@@ -126,7 +126,9 @@ Request:
     "items": [
         {
             "column_code": "wiper_heat",
-            "condition": "required for this subgroup"
+            "condition": "required for this subgroup",
+            "differences": "difference from nearby variants",
+            "features": "important fitment features"
         }
     ]
 }
@@ -169,8 +171,8 @@ The frontend:
 - keeps boolean `+/-` columns approximately four characters wide;
 - permits selection only for columns from **акустик** through **антенны**;
 - shades the complete selected column, including its header and every class row;
-- renders one footer condition input for every selected column;
-- saves the complete selected-column set after selection or condition changes;
+- renders condition, differences, and features inputs for every selected column;
+- saves the complete selected-column set after selection or annotation changes;
 - asks for confirmation before class removal;
 - refreshes the summary and candidate products after removal;
 - refreshes expanded summaries after a successful **Разнести** operation.
@@ -179,7 +181,7 @@ The frontend:
 
 ```text
 vehicleGroupGlass.summary
-vehicleGroupGlass.summaryConditions
+vehicleGroupGlass.summaryAnnotations
 vehicleGroupGlass.removeSummaryClass
 ```
 

@@ -74,12 +74,12 @@ func UpdateFieldColumn(
 	case models.ProductOverrideFieldGlassProperty:
 		column = "glass_property"
 		databaseValue = models.GlassPropertyList(candidate.GlassProperty)
-	case models.ProductOverrideFieldGlassColorCode:
-		column = "glass_color_code"
-		databaseValue = candidate.GlassColorCode
-	case models.ProductOverrideFieldSunStripColorCode:
-		column = "sun_strip_color_code"
-		databaseValue = candidate.SunStripColorCode
+	case models.ProductOverrideFieldGlassColorID:
+		column = "glass_color_id"
+		databaseValue = candidate.GlassColorID
+	case models.ProductOverrideFieldSunStripColorID:
+		column = "sun_strip_color_id"
+		databaseValue = candidate.SunStripColorID
 	case models.ProductOverrideFieldSourceTechData:
 		column = "source_tech_data"
 		databaseValue = candidate.SourceTechData

@@ -369,7 +369,7 @@ func createProductWithEurocodeAndKind(
 		"product_kind_id":               refs.ProductKindID,
 		"glass_manufacturing_type_code": refs.GlassManufacturingTypeCode,
 		"glass_mount_type_code":         refs.GlassMountTypeCode,
-		"glass_color_code":              refs.GlassColorCode,
+		"glass_color_id":                refs.GlassColorID,
 		"glass_change_code":             refs.GlassChangeCode,
 		"sens_camera_window":            false,
 		"is_active":                     true,

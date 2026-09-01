@@ -8,3 +8,11 @@ type Ref struct {
 	} `json:"keys"`
 	Descr string `json:"descr"`
 }
+
+// CodeRef is a descriptive reference to a model whose primary key is code.
+type CodeRef struct {
+	Keys struct {
+		Code string `json:"code"`
+	} `json:"keys"`
+	Descr string `json:"descr"`
+}

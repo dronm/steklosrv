@@ -22,8 +22,8 @@ type productTestReferences struct {
 	GlassManufacturingTypeCode  string
 	GlassMountTypeCode          string
 	VehicleSteeringPositionCode string
-	GlassColorCode              string
-	SunStripColorCode           string
+	GlassColorID                int
+	SunStripColorID             int
 	GlassChangeCode             string
 }
 
@@ -60,8 +60,8 @@ func TestProductCRUD(t *testing.T) {
 			"product_height":                 920,
 			"product_weight":                 14500,
 			"vehicle_steering_position_code": refs.VehicleSteeringPositionCode,
-			"glass_color_code":               refs.GlassColorCode,
-			"sun_strip_color_code":           refs.SunStripColorCode,
+			"glass_color_id":                 refs.GlassColorID,
+			"sun_strip_color_id":             refs.SunStripColorID,
 			"source_tech_data":               "source technical data",
 			"source_features":                "source feature text",
 			"eurocode_features":              "eurocode options",
@@ -110,8 +110,8 @@ func TestProductCRUD(t *testing.T) {
 			if detail["glass_mount_type_code"] != refs.GlassMountTypeCode {
 				t.Fatalf("expected glass mount type %q, got %v", refs.GlassMountTypeCode, detail["glass_mount_type_code"])
 			}
-			if detail["glass_color_code"] != refs.GlassColorCode {
-				t.Fatalf("expected glass color %q, got %v", refs.GlassColorCode, detail["glass_color_code"])
+			if IntFromJSON(t, detail, "glass_color_id") != refs.GlassColorID {
+				t.Fatalf("expected glass color id %d, got %v", refs.GlassColorID, detail["glass_color_id"])
 			}
 			if detail["glass_change_code"] != refs.GlassChangeCode {
 				t.Fatalf("expected glass change %q, got %v", refs.GlassChangeCode, detail["glass_change_code"])
@@ -241,7 +241,7 @@ func createProductWithKind(t *testing.T, c *Client, prefix string, productKindID
 		"product_kind_id":               refs.ProductKindID,
 		"glass_manufacturing_type_code": refs.GlassManufacturingTypeCode,
 		"glass_mount_type_code":         refs.GlassMountTypeCode,
-		"glass_color_code":              refs.GlassColorCode,
+		"glass_color_id":                refs.GlassColorID,
 		"glass_change_code":             refs.GlassChangeCode,
 		"sens_camera_window":            false,
 		"is_active":                     true,
@@ -274,6 +274,7 @@ func createProductTestReferences(
 		nil,
 		http.StatusOK,
 	)
+	productBrandGroupID := IntFromJSON(t, productBrand, "brand_group_id")
 
 	return productTestReferences{
 		ProductBrandID:              productBrandID,
@@ -285,8 +286,8 @@ func createProductTestReferences(
 		GlassManufacturingTypeCode:  createCodeNameReference(t, c, "/api/glass-manufacturing-types", prefix+"_MANUFACTURING"),
 		GlassMountTypeCode:          createCodeNameReference(t, c, "/api/glass-mount-types", prefix+"_MOUNT"),
 		VehicleSteeringPositionCode: createCodeNameReference(t, c, "/api/vehicle-steering-positions", prefix+"_STEERING"),
-		GlassColorCode:              createCodeNameReference(t, c, "/api/glass-colors", prefix+"_COLOR"),
-		SunStripColorCode:           createSunStripColor(t, c, prefix+"_SUN_STRIP"),
+		GlassColorID:                createGlassColor(t, c, prefix+"_COLOR", productBrandGroupID, "A"),
+		SunStripColorID:             createSunStripColor(t, c, prefix+"_SUN_STRIP", productBrandGroupID, "A"),
 		GlassChangeCode:             createCodeNameReference(t, c, "/api/glass-changes", prefix+"_CHANGE"),
 	}
 }
@@ -384,6 +385,30 @@ func createCodeNameReference(t *testing.T, c *Client, basePath string, prefix st
 	return code
 }
 
+func createGlassColor(
+	t *testing.T,
+	c *Client,
+	prefix string,
+	productGroupID int,
+	eurocodeGlassTypeCode string,
+) int {
+	t.Helper()
+
+	code := TestID(prefix)
+	created := c.DoJSON(t, http.MethodPost, "/api/glass-colors", map[string]any{
+		"code":                     code,
+		"product_group_id":         productGroupID,
+		"eurocode_glass_type_code": eurocodeGlassTypeCode,
+		"name":                     TestID(prefix + "_NAME"),
+	}, http.StatusCreated)
+	id := IntFromJSON(t, created, "id")
+	t.Cleanup(func() {
+		c.DeleteIgnore(t, fmt.Sprintf("/api/glass-colors/%d", id))
+	})
+
+	return id
+}
+
 func createGlassFeature(t *testing.T, c *Client, prefix string) string {
 	t.Helper()
 
@@ -403,21 +428,30 @@ func createGlassFeature(t *testing.T, c *Client, prefix string) string {
 	return code
 }
 
-func createSunStripColor(t *testing.T, c *Client, prefix string) string {
+func createSunStripColor(
+	t *testing.T,
+	c *Client,
+	prefix string,
+	productBrandGroupID int,
+	eurocodeGlassTypeCode string,
+) int {
 	t.Helper()
 
 	code := TestID(prefix)
-	c.DoJSON(t, http.MethodPost, "/api/sun-strip-colors", map[string]any{
-		"code":             code,
-		"name":             TestID(prefix + "_NAME"),
-		"name_short":       TestID(prefix + "_SHORT"),
-		"marketplace_name": TestID(prefix + "_MARKETPLACE"),
+	created := c.DoJSON(t, http.MethodPost, "/api/sun-strip-colors", map[string]any{
+		"code":                     code,
+		"product_brand_group_id":   productBrandGroupID,
+		"eurocode_glass_type_code": eurocodeGlassTypeCode,
+		"name":                     TestID(prefix + "_NAME"),
+		"name_short":               TestID(prefix + "_SHORT"),
+		"marketplace_name":         TestID(prefix + "_MARKETPLACE"),
 	}, http.StatusCreated)
+	id := IntFromJSON(t, created, "id")
 	t.Cleanup(func() {
-		c.DeleteIgnore(t, "/api/sun-strip-colors/"+url.PathEscape(code))
+		c.DeleteIgnore(t, fmt.Sprintf("/api/sun-strip-colors/%d", id))
 	})
 
-	return code
+	return id
 }
 
 func StringSliceFromJSON(t *testing.T, data map[string]any, key string) []string {

@@ -42,9 +42,6 @@ type Product struct {
 	ArticleNum                  string             `json:"article_num" required:"true"`
 	ProductBrandID              int                `json:"product_brand_id" required:"true"`
 	OriginalProductBrandID      *int               `json:"original_product_brand_id"`
-	PrimaryOriginalNum          *string            `json:"primary_original_num"`
-	NormalizedOriginalNums      []string           `json:"normalized_original_nums"`
-	SourceOriginalNums          []string           `json:"source_original_nums"`
 	ProcessingComment           *string            `json:"processing_comment"`
 	ProductClass                []ProductClassList `json:"product_class" required:"true"`
 	SupplierID                  int                `json:"supplier_id" required:"true"`
@@ -58,8 +55,8 @@ type Product struct {
 	ProductWeight               *float64           `json:"product_weight"`
 	VehicleSteeringPositionCode *string            `json:"vehicle_steering_position_code"`
 	GlassProperty               GlassPropertyList  `json:"glass_property"`
-	GlassColorCode              *string            `json:"glass_color_code"`
-	SunStripColorCode           *string            `json:"sun_strip_color_code"`
+	GlassColorID                *int               `json:"glass_color_id"`
+	SunStripColorID             *int               `json:"sun_strip_color_id"`
 	SourceTechData              *string            `json:"source_tech_data"`
 	SourceFeatures              *string            `json:"source_features"`
 	EurocodeFeatures            *string            `json:"eurocode_features"`

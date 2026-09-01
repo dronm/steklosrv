@@ -7,6 +7,7 @@ func RegisterProductServices() {
 	RegisterGlassFeaturePanelItemService()
 	RegisterVehicleGroupGlassSummaryColumnService()
 	RegisterProductService()
+	RegisterProductOriginalNumberService()
 	RegisterProductVehicleGroupService()
 	RegisterProductAgcService()
 	RegisterProductParserStatService()

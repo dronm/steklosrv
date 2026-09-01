@@ -67,12 +67,89 @@ func TestResolveThermalPropertiesFromSourceOptions(t *testing.T) {
 	}
 }
 
+func TestResolveCameraCalibration(t *testing.T) {
+	vehicleBrandID := 11
+	repository := &fakeRepository{
+		cameraCalibrationResolution: &CameraCalibrationResolution{
+			ValueCode:               "kafas",
+			RuleID:                  77,
+			VehicleBrandID:          &vehicleBrandID,
+			AGCCalibrationSubstring: "динамическая калибровка",
+		},
+	}
+	resolver := newTestResolver(t, repository)
+
+	source := validSource()
+	source.Eurocode = "8428AGAC"
+	source.ProductType = "ветровое"
+	source.Description = "камера"
+	source.Calibration = " Требуется динамическая калибровка камеры "
+
+	result, err := resolver.Resolve(context.Background(), source)
+	if err != nil {
+		t.Fatalf("Resolve() error: %v", err)
+	}
+
+	if repository.requestedCalibration != "Требуется динамическая калибровка камеры" {
+		t.Fatalf("requested calibration = %q", repository.requestedCalibration)
+	}
+	if repository.requestedCalibrationEurocode != "8428AGAC" {
+		t.Fatalf("requested calibration Eurocode = %q", repository.requestedCalibrationEurocode)
+	}
+	if len(result.Product.FeatureParameterValues) != 1 {
+		t.Fatalf("FeatureParameterValues = %#v, want one value", result.Product.FeatureParameterValues)
+	}
+
+	value := result.Product.FeatureParameterValues[0]
+	if value.ParameterCode != "camera_calibration" {
+		t.Fatalf("ParameterCode = %q", value.ParameterCode)
+	}
+	if !reflect.DeepEqual(value.CatalogueValueCodes, []string{"kafas"}) {
+		t.Fatalf("CatalogueValueCodes = %#v", value.CatalogueValueCodes)
+	}
+	if value.Source != models.ProductFeatureParameterValueSourceParsed {
+		t.Fatalf("Source = %q", value.Source)
+	}
+	if value.Rule != "camera_calibration_resolution_rule:77" {
+		t.Fatalf("Rule = %q", value.Rule)
+	}
+}
+
+func TestResolveCameraCalibrationRequiresCameraFeature(t *testing.T) {
+	repository := &fakeRepository{
+		cameraCalibrationResolution: &CameraCalibrationResolution{
+			ValueCode:               "dynamic",
+			RuleID:                  12,
+			AGCCalibrationSubstring: "динамическая калибровка",
+		},
+	}
+	resolver := newTestResolver(t, repository)
+
+	source := validSource()
+	source.Eurocode = "8428AGA"
+	source.ProductType = "ветровое"
+	source.Description = "обычное стекло"
+	source.Calibration = "динамическая калибровка"
+
+	result, err := resolver.Resolve(context.Background(), source)
+	if err != nil {
+		t.Fatalf("Resolve() error: %v", err)
+	}
+	if repository.cameraCalibrationCalls != 0 {
+		t.Fatalf("ResolveCameraCalibration calls = %d, want 0", repository.cameraCalibrationCalls)
+	}
+	if len(result.Product.FeatureParameterValues) != 0 {
+		t.Fatalf("FeatureParameterValues = %#v, want none", result.Product.FeatureParameterValues)
+	}
+}
+
 func TestResolveWindshield(t *testing.T) {
-	resolver := newTestResolver(t, &fakeRepository{
+	repository := &fakeRepository{
 		colors:    map[string]bool{"GA": true},
 		sunStrips: map[string]bool{"BL": true},
 		changes:   map[string]bool{"95": true},
-	})
+	}
+	resolver := newTestResolver(t, repository)
 
 	width := 1450.0
 	height := 920.0
@@ -109,9 +186,15 @@ func TestResolveWindshield(t *testing.T) {
 		t.Fatalf("product kind = (%d, %q)", product.ProductKindID, product.ProductKindCode)
 	}
 	assertStringPointer(t, "GlassManufacturingTypeCode", product.GlassManufacturingTypeCode, "laminated")
+	assertStringPointer(
+		t,
+		"requested brand manufacturing type",
+		repository.requestedBrandManufacturingType,
+		"laminated",
+	)
 	assertStringPointer(t, "GlassMountTypeCode", product.GlassMountTypeCode, "bonded")
-	assertStringPointer(t, "GlassColorCode", product.GlassColorCode, "GA")
-	assertStringPointer(t, "SunStripColorCode", product.SunStripColorCode, "BL")
+	assertIntPointer(t, "GlassColorID", product.GlassColorID, 101)
+	assertIntPointer(t, "SunStripColorID", product.SunStripColorID, 202)
 	assertStringPointer(t, "GlassChangeCode", product.GlassChangeCode, "95")
 
 	wantClasses := []ProductClass{
@@ -311,7 +394,8 @@ func TestResolveWindshieldReportsConflictingRHDEvidence(t *testing.T) {
 }
 
 func TestResolveWithoutEurocodeUsesSourceProductType(t *testing.T) {
-	resolver := newTestResolver(t, &fakeRepository{})
+	repository := &fakeRepository{}
+	resolver := newTestResolver(t, repository)
 
 	source := validSource()
 	source.Eurocode = ""
@@ -330,6 +414,12 @@ func TestResolveWithoutEurocodeUsesSourceProductType(t *testing.T) {
 		t.Fatalf("ProductKindCode = %q", result.Product.ProductKindCode)
 	}
 	assertStringPointer(t, "GlassManufacturingTypeCode", result.Product.GlassManufacturingTypeCode, "tempered")
+	assertStringPointer(
+		t,
+		"requested brand manufacturing type",
+		repository.requestedBrandManufacturingType,
+		"tempered",
+	)
 	assertStringPointer(t, "GlassMountTypeCode", result.Product.GlassMountTypeCode, "bonded")
 	if len(result.Issues) != 0 {
 		t.Fatalf("Issues = %#v, want none", result.Issues)
@@ -360,8 +450,8 @@ func TestResolveReportsConflictsAndUnknownReferences(t *testing.T) {
 		}
 	}
 
-	if result.Product.GlassColorCode != nil ||
-		result.Product.SunStripColorCode != nil ||
+	if result.Product.GlassColorID != nil ||
+		result.Product.SunStripColorID != nil ||
 		result.Product.GlassChangeCode != nil {
 		t.Fatalf("unknown references must remain nil: %#v", result.Product)
 	}
@@ -594,24 +684,48 @@ func assertFeatureOptionCodes(
 }
 
 type fakeRepository struct {
-	colors                 map[string]bool
-	sunStrips              map[string]bool
-	changes                map[string]bool
-	originalProductBrandID *int
+	colors                          map[string]bool
+	sunStrips                       map[string]bool
+	changes                         map[string]bool
+	originalProductBrandID          *int
+	requestedBrandManufacturingType *string
+	cameraCalibrationResolution     *CameraCalibrationResolution
+	requestedCalibration            string
+	requestedCalibrationEurocode    string
+	cameraCalibrationCalls          int
 }
 
 func (r *fakeRepository) FindProductBrand(
-	context.Context,
-	string,
+	_ context.Context,
+	_ string,
+	glassManufacturingTypeCode *string,
 ) (ProductBrandReference, error) {
+	r.requestedBrandManufacturingType = cloneStringPointerForTest(glassManufacturingTypeCode)
 	alt := "OEM"
 	return ProductBrandReference{
 		ID:                   17,
 		Code:                 "XYG",
 		Name:                 "XYG Automotive Glass",
+		BrandGroupID:         3,
 		ProductClassCodeMain: "OM",
 		ProductClassCodeAlt:  &alt,
 	}, nil
+}
+
+func assertIntPointer(t *testing.T, name string, value *int, want int) {
+	t.Helper()
+	if value == nil || *value != want {
+		t.Fatalf("%s = %v, want %d", name, value, want)
+	}
+}
+
+func cloneStringPointerForTest(value *string) *string {
+	if value == nil {
+		return nil
+	}
+
+	cloned := *value
+	return &cloned
 }
 
 func (r *fakeRepository) FindOriginalProductBrandID(
@@ -643,16 +757,53 @@ func (r *fakeRepository) FindProductKind(
 	return ProductKindReference{ID: ids[code], Code: code}, nil
 }
 
-func (r *fakeRepository) GlassColorExists(_ context.Context, code string) (bool, error) {
-	return r.colors[code], nil
+func (r *fakeRepository) FindGlassColorID(
+	_ context.Context,
+	code string,
+	_ int,
+	_ eurocode.GlassType,
+) (*int, error) {
+	if !r.colors[code] {
+		return nil, nil
+	}
+
+	id := 101
+	return &id, nil
 }
 
-func (r *fakeRepository) SunStripColorExists(_ context.Context, code string) (bool, error) {
-	return r.sunStrips[code], nil
+func (r *fakeRepository) FindSunStripColorID(
+	_ context.Context,
+	code string,
+	_ int,
+	_ eurocode.GlassType,
+) (*int, error) {
+	if !r.sunStrips[code] {
+		return nil, nil
+	}
+
+	id := 202
+	return &id, nil
 }
 
 func (r *fakeRepository) GlassChangeExists(_ context.Context, code string) (bool, error) {
 	return r.changes[code], nil
+}
+
+func (r *fakeRepository) ResolveCameraCalibration(
+	_ context.Context,
+	rawCalibration string,
+	eurocodeValue string,
+) (*CameraCalibrationResolution, error) {
+	r.cameraCalibrationCalls++
+	r.requestedCalibration = rawCalibration
+	r.requestedCalibrationEurocode = eurocodeValue
+	if r.cameraCalibrationResolution == nil {
+		return nil, nil
+	}
+
+	result := *r.cameraCalibrationResolution
+	result.VehicleBrandID = cloneIntPointer(r.cameraCalibrationResolution.VehicleBrandID)
+	return &result, nil
 }
 
 func newTestResolver(t *testing.T, repository Repository) *Resolver {

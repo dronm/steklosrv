@@ -101,8 +101,8 @@ These fields are resolved by parsing but can be changed manually. A manual chang
 | `product_width`, `product_height`, `product_weight` | Dimensions and weight |
 | `vehicle_steering_position_code` | Left/right steering position |
 | `glass_property` | PostgreSQL enum array: athermal, solar_control (детермальное), acoustic, HUD, hydrophobic |
-| `glass_color_code` | Glass color catalogue code |
-| `sun_strip_color_code` | Sun-strip color catalogue code |
+| `glass_color_id` | Glass color catalogue row (`glass_colors.id`) |
+| `sun_strip_color_id` | FK to the scoped sun-strip color catalogue row |
 | `source_tech_data` | Source technical data text |
 | `source_features` | Source options text |
 | `eurocode_features` | Parsed Eurocode option letters/text |
@@ -136,17 +136,16 @@ It answers:
 
 It does not carry the full typed detail for camera shape, calibration, sensor shape, and similar parameters. Those values are normalized in `product_feature_parameter_values`.
 
-### User-maintained fields
+### User-maintained fields and original numbers
 
-These fields are ordinary effective-product data and do not create parser overrides:
+The ordinary effective-product fields that do not create parser overrides include:
 
 | Field | Meaning |
 |---|---|
-| `primary_original_num` | Main original number |
-| `normalized_original_nums` | Normalized variants of original numbers; edited in Vehicle Group → Стёкла as comma-separated text and stored as `text[]` |
-| `source_original_nums` | Original numbers in source spelling; edited separately as comma-separated text and stored as `text[]` |
 | `processing_comment` | User processing note |
 | `is_active` | Product availability in normal selection |
+
+Original OEM article numbers are no longer stored as parallel arrays on `products`. They are normalized into `product_original_numbers`. Each row persists both the simplified user-entered article and the vehicle-brand-formatted representation used by downstream marketplace/card generation. The formatted value is server-calculated and read-only to clients. `products_list.primary_original_num` remains a derived list/view field selected from this relation; it is not a `products` column.
 
 ## 3. Product-related tables by responsibility
 
@@ -158,6 +157,8 @@ These fields are ordinary effective-product data and do not create parser overri
 | `product_images` | Product images and previews |
 | `product_feature_parameter_values` | Current effective typed feature-parameter values |
 | `product_brand_articles` | Manufacturer-specific article numbers and placeholders |
+| `product_original_numbers` | Simplified and persisted formatted OEM article numbers for products |
+| `vehicle_brand_original_number_format_rules` | Vehicle-brand regex/replacement rules used when formatting OEM article numbers |
 
 ### Source and parsing audit
 
@@ -196,7 +197,8 @@ These fields are ordinary effective-product data and do not create parser overri
 
 | Relation | Responsibility |
 |---|---|
-| `product_brands` | Glass manufacturers/brands |
+| `product_brands` | Glass manufacturers/brands and their product brand group |
+| `product_brand_groups` | Brand groups used to select group-specific glass-color descriptions |
 | `product_classes` | Product quality/class codes and `summary_sort_order` for subgroup summary rows |
 | `suppliers` | Suppliers |
 | `product_kinds` | Windshield, rear, side, fitting, etc. |
@@ -204,11 +206,11 @@ These fields are ordinary effective-product data and do not create parser overri
 | `glass_manufacturing_types` | Laminated/tempered manufacturing type |
 | `glass_mount_types` | Mount type |
 | `vehicle_steering_positions` | Steering position |
-| `glass_colors` | Glass color |
+| `glass_colors` | Glass-color catalogue with technical `id`; unique by `(code, product_group_id, eurocode_glass_type_code)` and scoped by product brand group + Eurocode glass type |
 | `sun_strip_colors` | Sun-strip color, including compact `name_short` summary text |
 | `glass_changes` | Glass change catalogue |
 | `vehicle_group_glass_summary_columns` | Editable summary column codes, labels, order, and condition eligibility |
-| `vehicle_group_variant_glass_summary_conditions` | Selected subgroup-summary columns and their saved condition text |
+| `vehicle_group_variant_glass_summary_annotations` | Selected subgroup-summary columns and their saved condition, differences, and features text |
 | `product_vehicle_group_variants` | Current effective subgroup applicability per product binding |
 | `product_vehicle_group_bodies` | Current effective body applicability per product binding |
 

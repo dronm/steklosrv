@@ -53,7 +53,7 @@ The candidate list never includes a product whose Eurocode does not match. Such 
 
 ## 3. Distribution aggregate
 
-One press of **Разнести** creates one logical aggregate and one effective applicability scope for every new binding.
+One press of **Разнести** creates one source aggregate and one effective applicability scope for every new binding. If selected subgroups have twins in other vehicle groups, the same transaction also creates one group-local analogue aggregate per reached group.
 
 ```text
 immutable command snapshot
@@ -74,6 +74,7 @@ vehicle_group_product_distributions
 - `vehicle_group_id`;
 - whether the whole-group checkbox was selected;
 - the user who executed the command, for audit only;
+- `source_distribution_id` for an analogue snapshot created from another distribution;
 - creation time.
 
 `created_by` does not make the binding user-specific.
@@ -174,7 +175,11 @@ The service performs one transaction:
 11. assigns new line numbers;
 12. inserts all product bindings;
 13. copies normalized variants and bodies into each binding's effective applicability rows;
-14. commits.
+14. traverses the undirected, transitive subgroup-twin graph;
+15. creates group-local analogue snapshots and bindings, using each target variant's own active bodies;
+16. creates offers only for active vehicle groups;
+17. renders marketplace drafts from immutable template revisions;
+18. commits.
 
 Any failure rolls back the complete command. Partial distribution is not allowed.
 
@@ -185,6 +190,7 @@ Two users can open the same group and see the same unbound product.
 Protection exists at two levels:
 
 - vehicle-group advisory transaction lock serializes distribution commands for one group;
+- a second advisory-lock namespace serializes analogue target writes in target-group order;
 - unique `(product_id, vehicle_group_id)` index is the final database guarantee.
 
 Bindings are inserted with `ON CONFLICT DO NOTHING`, then the service verifies that the number of inserted rows equals the number requested. A mismatch fails and rolls back the whole snapshot.
@@ -303,9 +309,12 @@ Detailed feature-parameter values are stored separately and can be added to the 
 | Where does one bound product apply now? | `product_vehicle_group_variants` + `product_vehicle_group_bodies` |
 | Which unbound products should appear in the tab? | `vehicle_group_glass_products_list` |
 | Who executed a distribution? | `vehicle_group_product_distributions.created_by` |
+| Which source command created an analogue distribution? | `vehicle_group_product_distributions.source_distribution_id` |
 | How do I remove one complete binding? | ProductVehicleGroup delete service |
 | How do I remove a class from one subgroup only? | VehicleGroupGlass `RemoveSummaryClass` |
 | How do I create bindings? | VehicleGroupGlass `Distribute` only |
+
+The complete analogue/offer/template flow is documented in [Product binding and marketplace text generation](product-binding-marketplace-text-generation.md).
 
 ## 14. Extension rules
 

@@ -26,26 +26,26 @@ func sunStripColorRoutes(api *webapp.Group) {
 	)
 
 	api.GET(
-		"/sun-strip-colors/{code}",
+		"/sun-strip-colors/{id}",
 		webapp.WithName("sunStripColor.detail"),
 		webapp.WithPermission("sunStripColor.detail"),
 		webapp.WithService("SunStripColor", "Detail"),
-		webapp.WithBinder(webapp.PathValueBinder[string]("code")),
+		webapp.WithBinder(webapp.PathValueBinder[int]("id")),
 	)
 
 	api.PATCH(
-		"/sun-strip-colors/{code}",
+		"/sun-strip-colors/{id}",
 		webapp.WithName("sunStripColor.update"),
 		webapp.WithPermission("sunStripColor.update"),
 		webapp.WithService("SunStripColor", "Update"),
-		webapp.WithBinder(webapp.UpdateByPathKeysBinder[*models.SunStripColorKey, *models.SunStripColor]("code")),
+		webapp.WithBinder(webapp.UpdateByPathKeysBinder[*models.SunStripColorKey, *models.SunStripColor]("id")),
 	)
 
 	api.DELETE(
-		"/sun-strip-colors/{code}",
+		"/sun-strip-colors/{id}",
 		webapp.WithName("sunStripColor.delete"),
 		webapp.WithPermission("sunStripColor.delete"),
 		webapp.WithService("SunStripColor", "Delete"),
-		webapp.WithBinder(webapp.PathValueBinder[string]("code")),
+		webapp.WithBinder(webapp.PathValueBinder[int]("id")),
 	)
 }

@@ -477,6 +477,14 @@ func (p *AGCParser) ParseItem(ctx context.Context, content []byte, item *models.
 			item.Options = vals
 		case "Тип":
 			item.ProductType = propVal
+		case "Технические данные":
+			if propVal != "" {
+				item.TechData = &propVal
+			}
+		case "Калибровка":
+			if propVal != "" {
+				item.Calibration = &propVal
+			}
 		case "Цвет":
 			item.Color = propVal
 		}

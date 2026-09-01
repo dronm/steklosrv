@@ -199,22 +199,20 @@ windows | fittings | cameras  | heating  | antennas | OEM/OES
 
 ### Original-number editor
 
-No schema migration is required. The editor uses the existing `products` columns:
+The panel **«все варианты оригинальных номеров»** uses the normalized `product_original_numbers` relation. The legacy `products.primary_original_num`, `products.normalized_original_nums`, and `products.source_original_nums` columns are removed.
 
-| UI label | Product field | PostgreSQL type |
-|---|---|---|
-| в упрощенном варианте | `normalized_original_nums` | `text[]` |
-| в оригинальном варианте | `source_original_nums` | `text[]` |
+Each displayed item is one horizontal chip-pair with two internal rows:
 
-The expanded product card loads these arrays through the normal Product detail endpoint and saves them through the normal Product update endpoint. The browser displays each array as comma-separated text. On blur it:
+```text
+в упрощенном варианте:  51117165445   ×
+в оригинальном варианте: 51 11 7 165 445
+```
 
-1. splits the text on commas or line breaks;
-2. trims surrounding whitespace;
-3. removes empty entries;
-4. removes exact duplicates while preserving the first occurrence and user order;
-5. submits a JSON string array, which the backend stores in the existing PostgreSQL `text[]` column.
+The upper value is the normalized editable source. Adding is inline with `+`; deletion removes the complete pair. The lower value is persisted but read-only and is always calculated by the backend from the current Vehicle Group vehicle brand and `vehicle_brand_original_number_format_rules`. All pairs stay in one non-wrapping horizontal strip; overflow scrolls horizontally.
 
-The UI must not concatenate the two fields because source spelling and normalized spelling have different semantics.
+A `product_original_numbers` row stores `product_id`, `vehicle_brand_id`, simplified `article_num`, persisted `article_num_formatted`, the applied `format_rule_id`, primary state, and sort order. The first row for a product becomes primary. For a brand marked `manual_only`, or when no automatic pattern matches, the formatted value is persisted unchanged and the rule remains inspectable.
+
+Formatting rules are administrative data. Automatic rules use an ordered regular expression and replacement; `manual_only` brands represent the source instruction “визуальный анализ!”. Marketplace/card generators should read the persisted `article_num_formatted` value rather than re-run formatting rules.
 
 The product model and Valibot schema both include:
 

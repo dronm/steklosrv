@@ -369,3 +369,31 @@ func TestRetrievePageStatusReturnsServerErrorWithoutConvertingIt(t *testing.T) {
 		t.Fatalf("RetrievePageStatus() status = %d, want %d", statusCode, http.StatusServiceUnavailable)
 	}
 }
+
+func TestParseItemParsesTechnicalDataAndCalibration(t *testing.T) {
+	t.Parallel()
+
+	content := []byte(`
+		<div class="product-item-property">
+			<div class="product-item-property-header">Технические данные</div>
+			<div class="product-item-property-text">  технические данные AGC  </div>
+		</div>
+		<div class="product-item-property">
+			<div class="product-item-property-header">Калибровка</div>
+			<div class="product-item-property-text">  стационарная и динамическая калибровка  </div>
+		</div>
+	`)
+
+	parser := NewAGCParser("https://example.com", 5, "")
+	item := models.ProductAgcAttrs{}
+	if err := parser.ParseItem(context.Background(), content, &item); err != nil {
+		t.Fatalf("ParseItem() error = %v", err)
+	}
+
+	if item.TechData == nil || *item.TechData != "технические данные AGC" {
+		t.Fatalf("TechData = %v", item.TechData)
+	}
+	if item.Calibration == nil || *item.Calibration != "стационарная и динамическая калибровка" {
+		t.Fatalf("Calibration = %v", item.Calibration)
+	}
+}

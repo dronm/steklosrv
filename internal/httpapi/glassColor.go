@@ -26,26 +26,26 @@ func glassColorRoutes(api *webapp.Group) {
 	)
 
 	api.GET(
-		"/glass-colors/{code}",
+		"/glass-colors/{id}",
 		webapp.WithName("glassColor.detail"),
 		webapp.WithPermission("glassColor.detail"),
 		webapp.WithService("GlassColor", "Detail"),
-		webapp.WithBinder(webapp.PathValueBinder[string]("code")),
+		webapp.WithBinder(webapp.PathValueBinder[int]("id")),
 	)
 
 	api.PATCH(
-		"/glass-colors/{code}",
+		"/glass-colors/{id}",
 		webapp.WithName("glassColor.update"),
 		webapp.WithPermission("glassColor.update"),
 		webapp.WithService("GlassColor", "Update"),
-		webapp.WithBinder(webapp.UpdateByPathKeysBinder[*models.GlassColorKey, *models.GlassColor]("code")),
+		webapp.WithBinder(webapp.UpdateByPathKeysBinder[*models.GlassColorKey, *models.GlassColor]("id")),
 	)
 
 	api.DELETE(
-		"/glass-colors/{code}",
+		"/glass-colors/{id}",
 		webapp.WithName("glassColor.delete"),
 		webapp.WithPermission("glassColor.delete"),
 		webapp.WithService("GlassColor", "Delete"),
-		webapp.WithBinder(webapp.PathValueBinder[string]("code")),
+		webapp.WithBinder(webapp.PathValueBinder[int]("id")),
 	)
 }

@@ -4,6 +4,7 @@ func RegisterVehicleServices() {
 	RegisterPopularityTypeService()
 	RegisterVehicleTypeService()
 	RegisterVehicleBrandService()
+	RegisterVehicleBrandOriginalNumberFormatRuleService()
 	RegisterVehicleModelService()
 	RegisterVehicleBodyTypeService()
 	RegisterVehicleRegionService()

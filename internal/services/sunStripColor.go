@@ -48,10 +48,16 @@ func (s *SunStripColorService) Create(
 	if err := s.requireDB(); err != nil {
 		return nil, err
 	}
+	if input.Model == nil || input.Model.Code == "" || input.Model.ProductBrandGroupID <= 0 || input.Model.EurocodeGlassTypeCode == "" {
+		return nil, webapp.BadRequest(
+			"sun-strip color code, product brand group id and Eurocode glass type are required",
+			nil,
+		)
+	}
 
 	result, err := webapp.InsertModelInput(ctx, s.DB, input, nil)
 	if err != nil {
-		return nil, fmt.Errorf("insert sun strip color: %w", err)
+		return nil, fmt.Errorf("insert sun-strip color: %w", err)
 	}
 
 	return result, nil
@@ -67,19 +73,16 @@ func (s *SunStripColorService) Update(
 	if err := s.requireDB(); err != nil {
 		return wmodels.RowsAffectedResponse{}, err
 	}
-	if input.Keys == nil || input.Keys.Code == "" {
-		return wmodels.RowsAffectedResponse{}, webapp.BadRequest("sun strip color code is required", nil)
+	if input.Keys == nil || input.Keys.ID <= 0 {
+		return wmodels.RowsAffectedResponse{}, webapp.BadRequest("sun-strip color id is required", nil)
 	}
 
 	rowsAffected, err := webapp.UpdateModelInput(ctx, s.DB, input.Keys, input.Input, nil)
 	if err != nil {
-		return wmodels.RowsAffectedResponse{}, fmt.Errorf("update sun strip color %s: %w", input.Keys.Code, err)
+		return wmodels.RowsAffectedResponse{}, fmt.Errorf("update sun-strip color %d: %w", input.Keys.ID, err)
 	}
 	if rowsAffected == 0 {
-		return wmodels.RowsAffectedResponse{}, webapp.NotFound(
-			"sun strip color not found",
-			map[string]any{"code": input.Keys.Code},
-		)
+		return wmodels.RowsAffectedResponse{}, sunStripColorNotFound(input.Keys.ID)
 	}
 
 	return wmodels.RowsAffectedResponse{RowsAffected: rowsAffected}, nil
@@ -87,7 +90,7 @@ func (s *SunStripColorService) Update(
 
 func (s *SunStripColorService) Delete(
 	ctx context.Context,
-	code string,
+	id int,
 ) (wmodels.RowsAffectedResponse, error) {
 	if err := s.requireSession(); err != nil {
 		return wmodels.RowsAffectedResponse{}, err
@@ -95,24 +98,21 @@ func (s *SunStripColorService) Delete(
 	if err := s.requireDB(); err != nil {
 		return wmodels.RowsAffectedResponse{}, err
 	}
-	if code == "" {
-		return wmodels.RowsAffectedResponse{}, webapp.BadRequest("sun strip color code is required", nil)
+	if id <= 0 {
+		return wmodels.RowsAffectedResponse{}, webapp.BadRequest("sun-strip color id is required", nil)
 	}
 
 	rowsAffected, err := webapp.DeleteModel(
 		ctx,
 		s.DB,
-		[]types.DBModel{models.SunStripColorKey{Code: code}},
+		[]types.DBModel{models.SunStripColorKey{ID: id}},
 		nil,
 	)
 	if err != nil {
-		return wmodels.RowsAffectedResponse{}, fmt.Errorf("delete sun strip color %s: %w", code, err)
+		return wmodels.RowsAffectedResponse{}, fmt.Errorf("delete sun-strip color %d: %w", id, err)
 	}
 	if rowsAffected == 0 {
-		return wmodels.RowsAffectedResponse{}, webapp.NotFound(
-			"sun strip color not found",
-			map[string]any{"code": code},
-		)
+		return wmodels.RowsAffectedResponse{}, sunStripColorNotFound(id)
 	}
 
 	return wmodels.RowsAffectedResponse{RowsAffected: rowsAffected}, nil
@@ -120,7 +120,7 @@ func (s *SunStripColorService) Delete(
 
 func (s *SunStripColorService) Detail(
 	ctx context.Context,
-	code string,
+	id int,
 ) (*models.SunStripColor, error) {
 	if err := s.requireSession(); err != nil {
 		return nil, err
@@ -128,21 +128,21 @@ func (s *SunStripColorService) Detail(
 	if err := s.requireDB(); err != nil {
 		return nil, err
 	}
-	if code == "" {
-		return nil, webapp.BadRequest("sun strip color code is required", nil)
+	if id <= 0 {
+		return nil, webapp.BadRequest("sun-strip color id is required", nil)
 	}
 
 	result, err := webapp.FetchModel(
 		ctx,
 		s.DB,
-		models.SunStripColorKey{Code: code},
+		models.SunStripColorKey{ID: id},
 		&models.SunStripColor{},
 	)
 	if err != nil {
 		if errors.Is(err, ds.ErrNoRows) {
-			return nil, webapp.NotFound("sun strip color not found", map[string]any{"code": code})
+			return nil, sunStripColorNotFound(id)
 		}
-		return nil, fmt.Errorf("fetch sun strip color %s: %w", code, err)
+		return nil, fmt.Errorf("fetch sun-strip color %d: %w", id, err)
 	}
 
 	return result, nil
@@ -162,7 +162,7 @@ func (s *SunStripColorService) List(
 	rows, total, err := webapp.FetchCollectionModel(ctx, s.DB, &models.SunStripColor{}, params)
 	if err != nil {
 		return wmodels.CollectionResponse[*models.SunStripColor]{}, fmt.Errorf(
-			"fetch sun strip color collection: %w",
+			"fetch sun-strip color collection: %w",
 			err,
 		)
 	}
@@ -171,6 +171,10 @@ func (s *SunStripColorService) List(
 		Rows: rows,
 		Agg:  total,
 	}, nil
+}
+
+func sunStripColorNotFound(id int) error {
+	return webapp.NotFound("sun-strip color not found", map[string]any{"id": id})
 }
 
 func (s *SunStripColorService) requireSession() error {

@@ -24,13 +24,27 @@ type Decoder interface {
 
 // Repository resolves canonical references and validates feature-parameter values.
 type Repository interface {
-	FindProductBrand(ctx context.Context, value string) (ProductBrandReference, error)
+	FindProductBrand(
+		ctx context.Context,
+		value string,
+		glassManufacturingTypeCode *string,
+	) (ProductBrandReference, error)
 	FindOriginalProductBrandID(ctx context.Context, articleNum string) (*int, error)
 	FindSupplier(ctx context.Context, value string) (SupplierReference, error)
 	FindProductKind(ctx context.Context, code eurocode.ProductKind) (ProductKindReference, error)
-	GlassColorExists(ctx context.Context, code string) (bool, error)
-	SunStripColorExists(ctx context.Context, code string) (bool, error)
+	FindGlassColorID(ctx context.Context, code string, productGroupID int, glassType eurocode.GlassType) (*int, error)
+	FindSunStripColorID(
+		ctx context.Context,
+		code string,
+		productBrandGroupID int,
+		glassType eurocode.GlassType,
+	) (*int, error)
 	GlassChangeExists(ctx context.Context, code string) (bool, error)
+	ResolveCameraCalibration(
+		ctx context.Context,
+		rawCalibration string,
+		eurocode string,
+	) (*CameraCalibrationResolution, error)
 	ValidateFeatureParameterValues(
 		ctx context.Context,
 		featureCodes []string,
@@ -76,7 +90,23 @@ func (r *Resolver) Resolve(
 	}
 	result.Facts = facts
 
-	brand, err := r.repository.FindProductBrand(ctx, source.Brand)
+	kindCode, kindDecision, kindIssues := resolveProductKind(source.ProductType, facts)
+	result.Decisions = append(result.Decisions, kindDecision)
+	result.Issues = append(result.Issues, kindIssues...)
+
+	kind, err := r.repository.FindProductKind(ctx, kindCode)
+	if err != nil {
+		return result, fmt.Errorf("resolve product kind %q: %w", kindCode, err)
+	}
+
+	manufacturingResolution := Result{}
+	resolveManufacturingType(&manufacturingResolution, source, facts, kind.Code)
+
+	brand, err := r.repository.FindProductBrand(
+		ctx,
+		source.Brand,
+		manufacturingResolution.Product.GlassManufacturingTypeCode,
+	)
 	if err != nil {
 		return result, fmt.Errorf("resolve product brand %q: %w", source.Brand, err)
 	}
@@ -95,15 +125,6 @@ func (r *Resolver) Resolve(
 		return result, fmt.Errorf("resolve supplier %q: %w", source.Supplier, err)
 	}
 
-	kindCode, kindDecision, kindIssues := resolveProductKind(source.ProductType, facts)
-	result.Decisions = append(result.Decisions, kindDecision)
-	result.Issues = append(result.Issues, kindIssues...)
-
-	kind, err := r.repository.FindProductKind(ctx, kindCode)
-	if err != nil {
-		return result, fmt.Errorf("resolve product kind %q: %w", kindCode, err)
-	}
-
 	result.Product = newCandidate(
 		source,
 		facts,
@@ -112,6 +133,7 @@ func (r *Resolver) Resolve(
 		supplier,
 		kind,
 	)
+	result.Product.GlassManufacturingTypeCode = manufacturingResolution.Product.GlassManufacturingTypeCode
 	if originalBrandDecision != nil {
 		result.Decisions = append(result.Decisions, *originalBrandDecision)
 	}
@@ -119,7 +141,7 @@ func (r *Resolver) Resolve(
 		Decision{
 			Field:      "product_brand_id",
 			Source:     DecisionSourceReference,
-			Rule:       "match source brand by code or name",
+			Rule:       "match source brand by code or name and manufacturing type when available",
 			Value:      brand.ID,
 			Evidence:   []string{source.Brand, brand.Code},
 			Confidence: ConfidenceHigh,
@@ -142,16 +164,19 @@ func (r *Resolver) Resolve(
 		},
 	)
 
-	resolveManufacturingType(&result, source, facts, kind.Code)
+	result.Decisions = append(result.Decisions, manufacturingResolution.Decisions...)
 	resolveMountType(&result, kind.Code)
 	resolveSteeringPosition(&result, source, facts, kind.Code)
 	resolveProperties(&result, source, facts)
 	validateEurocodeConsistency(&result, source, facts)
 
-	if err := r.resolveReferences(ctx, &result, facts); err != nil {
+	if err := r.resolveReferences(ctx, &result, facts, brand.BrandGroupID); err != nil {
 		return result, err
 	}
 	resolveFeatures(&result, source, facts)
+	if err := r.resolveCameraCalibration(ctx, &result, source, facts); err != nil {
+		return result, err
+	}
 	featureCodes := make([]string, 0, len(result.Product.Features))
 	for _, feature := range result.Product.Features {
 		featureCodes = append(featureCodes, feature.GlassFeatureCode)
@@ -558,44 +583,55 @@ func (r *Resolver) resolveReferences(
 	ctx context.Context,
 	result *Result,
 	facts eurocode.Facts,
+	productGroupID int,
 ) error {
 	if facts.ColorCode != nil {
-		exists, err := r.repository.GlassColorExists(ctx, *facts.ColorCode)
+		glassColorID, err := r.repository.FindGlassColorID(
+			ctx,
+			*facts.ColorCode,
+			productGroupID,
+			facts.GlassType,
+		)
 		if err != nil {
 			return fmt.Errorf("resolve glass color %q: %w", *facts.ColorCode, err)
 		}
-		if exists {
-			result.Product.GlassColorCode = stringPointer(*facts.ColorCode)
+		if glassColorID != nil {
+			result.Product.GlassColorID = glassColorID
 			result.Decisions = append(result.Decisions, referenceDecision(
-				"glass_color_code",
-				*facts.ColorCode,
-				"parsed Eurocode color exists in glass_colors",
+				"glass_color_id",
+				*glassColorID,
+				"parsed Eurocode color resolved in glass_colors",
 			))
 		} else {
 			result.Issues = append(result.Issues, unknownReferenceIssue(
 				IssueCodeUnknownGlassColor,
-				"glass_color_code",
+				"glass_color_id",
 				*facts.ColorCode,
 			))
 		}
 	}
 
 	if facts.SunStripColorCode != nil {
-		exists, err := r.repository.SunStripColorExists(ctx, *facts.SunStripColorCode)
+		sunStripColorID, err := r.repository.FindSunStripColorID(
+			ctx,
+			*facts.SunStripColorCode,
+			productGroupID,
+			facts.GlassType,
+		)
 		if err != nil {
 			return fmt.Errorf("resolve sun-strip color %q: %w", *facts.SunStripColorCode, err)
 		}
-		if exists {
-			result.Product.SunStripColorCode = stringPointer(*facts.SunStripColorCode)
+		if sunStripColorID != nil {
+			result.Product.SunStripColorID = sunStripColorID
 			result.Decisions = append(result.Decisions, referenceDecision(
-				"sun_strip_color_code",
-				*facts.SunStripColorCode,
-				"parsed Eurocode sun-strip color exists in sun_strip_colors",
+				"sun_strip_color_id",
+				*sunStripColorID,
+				"parsed Eurocode sun-strip color resolved in sun_strip_colors",
 			))
 		} else {
 			result.Issues = append(result.Issues, unknownReferenceIssue(
 				IssueCodeUnknownSunStripColor,
-				"sun_strip_color_code",
+				"sun_strip_color_id",
 				*facts.SunStripColorCode,
 			))
 		}
@@ -625,13 +661,13 @@ func (r *Resolver) resolveReferences(
 	return nil
 }
 
-func referenceDecision(field string, value string, rule string) Decision {
+func referenceDecision(field string, value any, rule string) Decision {
 	return Decision{
 		Field:      field,
 		Source:     DecisionSourceReference,
 		Rule:       rule,
 		Value:      value,
-		Evidence:   []string{value},
+		Evidence:   []string{fmt.Sprint(value)},
 		Confidence: ConfidenceHigh,
 	}
 }
@@ -660,6 +696,72 @@ func unknownReferenceIssue(code IssueCode, field string, value string) Issue {
 	}
 }
 
+func (r *Resolver) resolveCameraCalibration(
+	ctx context.Context,
+	result *Result,
+	source productsource.Product,
+	facts eurocode.Facts,
+) error {
+	if !featureExists(result.Product.Features, "adas_camera") {
+		return nil
+	}
+
+	rawCalibration := strings.TrimSpace(source.Calibration)
+	if rawCalibration == "" {
+		return nil
+	}
+
+	effectiveEurocode := strings.TrimSpace(source.Eurocode)
+	if facts.Present {
+		effectiveEurocode = facts.Normalized
+	}
+
+	resolution, err := r.repository.ResolveCameraCalibration(
+		ctx,
+		rawCalibration,
+		effectiveEurocode,
+	)
+	if err != nil {
+		return fmt.Errorf("resolve camera calibration: %w", err)
+	}
+	if resolution == nil {
+		return nil
+	}
+
+	ruleCode := fmt.Sprintf("camera_calibration_resolution_rule:%d", resolution.RuleID)
+	result.Product.FeatureParameterValues = append(
+		result.Product.FeatureParameterValues,
+		models.ProductFeatureParameterResolvedValue{
+			ParameterCode:       "camera_calibration",
+			CatalogueValueCodes: []string{resolution.ValueCode},
+			Source:              models.ProductFeatureParameterValueSourceParsed,
+			Rule:                ruleCode,
+		},
+	)
+
+	evidence := []string{
+		"agc_calibration:" + rawCalibration,
+		"matched_substring:" + resolution.AGCCalibrationSubstring,
+	}
+	if resolution.VehicleBrandID != nil {
+		evidence = append(
+			evidence,
+			fmt.Sprintf("vehicle_brand_id:%d", *resolution.VehicleBrandID),
+		)
+	}
+
+	result.Decisions = append(result.Decisions, Decision{
+		Field:      "camera_calibration",
+		Source:     DecisionSourceCombinedRule,
+		Rule:       ruleCode,
+		Value:      resolution.ValueCode,
+		Evidence:   evidence,
+		Confidence: ConfidenceHigh,
+	})
+
+	return nil
+}
+
 func resolveFeatures(
 	result *Result,
 	source productsource.Product,
@@ -683,12 +785,12 @@ func resolveFeatures(
 		})
 	}
 
-	if result.Product.SunStripColorCode != nil {
+	if result.Product.SunStripColorID != nil {
 		features["sunstrip"] = Feature{
 			GlassFeatureCode: "sunstrip",
 			Value:            true,
 			Source:           DecisionSourceEurocode,
-			Rule:             "derived from resolved sun_strip_color_code",
+			Rule:             "derived from resolved sun_strip_color_id",
 		}
 	}
 

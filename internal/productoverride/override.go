@@ -156,10 +156,10 @@ func ApplyFieldValue(
 				}
 			}
 		}
-	case models.ProductOverrideFieldGlassColorCode:
-		err = json.Unmarshal(value, &candidate.GlassColorCode)
-	case models.ProductOverrideFieldSunStripColorCode:
-		err = json.Unmarshal(value, &candidate.SunStripColorCode)
+	case models.ProductOverrideFieldGlassColorID:
+		err = json.Unmarshal(value, &candidate.GlassColorID)
+	case models.ProductOverrideFieldSunStripColorID:
+		err = json.Unmarshal(value, &candidate.SunStripColorID)
 	case models.ProductOverrideFieldSourceTechData:
 		err = json.Unmarshal(value, &candidate.SourceTechData)
 	case models.ProductOverrideFieldSourceFeatures:

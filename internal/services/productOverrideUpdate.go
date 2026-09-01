@@ -249,22 +249,22 @@ func applyProductUpdateWithOverrides(
 			return 0, err
 		}
 	}
-	if input.IsPresent("glass_color_code") {
+	if input.IsPresent("glass_color_id") {
 		if err := addOverride(
-			models.ProductOverrideFieldGlassColorCode,
-			"glass_color_code",
-			model.GlassColorCode,
-			model.GlassColorCode,
+			models.ProductOverrideFieldGlassColorID,
+			"glass_color_id",
+			model.GlassColorID,
+			model.GlassColorID,
 		); err != nil {
 			return 0, err
 		}
 	}
-	if input.IsPresent("sun_strip_color_code") {
+	if input.IsPresent("sun_strip_color_id") {
 		if err := addOverride(
-			models.ProductOverrideFieldSunStripColorCode,
-			"sun_strip_color_code",
-			model.SunStripColorCode,
-			model.SunStripColorCode,
+			models.ProductOverrideFieldSunStripColorID,
+			"sun_strip_color_id",
+			model.SunStripColorID,
+			model.SunStripColorID,
 		); err != nil {
 			return 0, err
 		}
@@ -321,15 +321,6 @@ func applyProductUpdateWithOverrides(
 	}
 
 	// These fields are not parser-owned and remain ordinary product edits.
-	if input.IsPresent("primary_original_num") {
-		add("primary_original_num", model.PrimaryOriginalNum)
-	}
-	if input.IsPresent("normalized_original_nums") {
-		add("normalized_original_nums", model.NormalizedOriginalNums)
-	}
-	if input.IsPresent("source_original_nums") {
-		add("source_original_nums", model.SourceOriginalNums)
-	}
 	if input.IsPresent("processing_comment") {
 		add("processing_comment", model.ProcessingComment)
 	}

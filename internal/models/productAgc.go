@@ -38,6 +38,8 @@ type ProductAgcAttrs struct {
 	Options      []string                `json:"options"`
 	Color        string                  `json:"color"`
 	ProductType  string                  `json:"product_type"`
+	TechData     *string                 `json:"tech_data"`
+	Calibration  *string                 `json:"calibration"`
 	Stock        map[string]int          `json:"stock"` // 0, 1, 2- for many
 	Vehicles     []ProductAgcItemVehicle `json:"vehicles"`
 }

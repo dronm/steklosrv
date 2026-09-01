@@ -26,26 +26,30 @@ func TestFromAGC(t *testing.T) {
 		Options:     []string{" Full heat ", "", " Silkscreen windows "},
 		Color:       " Green ",
 		ProductType: " Windshield ",
+		TechData:    stringPointer(" Technical data from AGC "),
+		Calibration: stringPointer(" dynamic calibration "),
 	}
 
 	got := FromAGC(attrs)
 
 	want := Product{
-		Source:      models.ProductSourceAgcCatalogue,
-		SourceCode:  "4179517",
-		ArticleNum:  "4179517",
-		Supplier:    AGCSupplierName,
-		RawEurocode: "8428AGABLHPZ95-bgw",
-		Eurocode:    "8428AGABLHPZ95",
-		Brand:       "XYG",
-		Description: "Product description",
-		Options:     []string{"Full heat", "Silkscreen windows"},
-		ProductType: "Windshield",
-		Color:       "Green",
-		WidthMM:     float64Pointer(1450),
-		HeightMM:    float64Pointer(920),
-		WeightKG:    float64Pointer(18.75),
-		SourceURL:   "https://agc.example/product",
+		Source:        models.ProductSourceAgcCatalogue,
+		SourceCode:    "4179517",
+		ArticleNum:    "4179517",
+		Supplier:      AGCSupplierName,
+		RawEurocode:   "8428AGABLHPZ95-bgw",
+		Eurocode:      "8428AGABLHPZ95",
+		Brand:         "XYG",
+		Description:   "Product description",
+		TechnicalData: "Technical data from AGC",
+		Calibration:   "dynamic calibration",
+		Options:       []string{"Full heat", "Silkscreen windows"},
+		ProductType:   "Windshield",
+		Color:         "Green",
+		WidthMM:       float64Pointer(1450),
+		HeightMM:      float64Pointer(920),
+		WeightKG:      float64Pointer(18.75),
+		SourceURL:     "https://agc.example/product",
 	}
 
 	if !reflect.DeepEqual(got, want) {
@@ -54,6 +58,18 @@ func TestFromAGC(t *testing.T) {
 
 	if got.WidthMM == attrs.Length || got.HeightMM == attrs.Height || got.WeightKG == attrs.Weight {
 		t.Fatal("FromAGC() must clone numeric pointers")
+	}
+
+	nilTechData := FromAGC(models.ProductAgcAttrs{
+		EuroCode: "8428AGABLHPZ95-BGW",
+		AGCCode:  "4179517",
+		Producer: "XYG",
+	})
+	if nilTechData.TechnicalData != "" {
+		t.Fatalf("FromAGC() with nil TechData = %q, want empty string", nilTechData.TechnicalData)
+	}
+	if nilTechData.Calibration != "" {
+		t.Fatalf("FromAGC() with nil Calibration = %q, want empty string", nilTechData.Calibration)
 	}
 }
 
@@ -203,5 +219,9 @@ func TestProductOptionsText(t *testing.T) {
 }
 
 func float64Pointer(value float64) *float64 {
+	return &value
+}
+
+func stringPointer(value string) *string {
 	return &value
 }

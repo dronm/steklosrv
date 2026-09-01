@@ -20,6 +20,9 @@ API_PWD ?= 123456
 	test \
 	test-integration \
 	clean \
+	codegen \
+	codegen-check \
+	codegen-validate \
 	prod \
 	migup \
 	migdown \
@@ -67,6 +70,19 @@ clean:
 	@echo "Cleaning build artifacts..."
 	@rm -f "$(BUILD_OUTPUT)"
 	@go -C "$(ROOT_DIR)" clean -testcache
+
+
+# Generate CRUD code from schema/*.yaml using the pinned standalone generator.
+codegen:
+	@go -C "$(ROOT_DIR)" tool codegen generate
+
+# Verify committed generated files without rewriting them.
+codegen-check:
+	@go -C "$(ROOT_DIR)" tool codegen check
+
+# Validate generator configuration/schemas and ownership collisions only.
+codegen-validate:
+	@go -C "$(ROOT_DIR)" tool codegen validate
 
 # Optimized production build.
 prod:

@@ -53,10 +53,10 @@ type ProductList struct {
 	GlassMountType              *ProductListCodeRef  `json:"glass_mount_type"`
 	VehicleSteeringPositionCode *string              `json:"vehicle_steering_position_code"`
 	VehicleSteeringPosition     *ProductListCodeRef  `json:"vehicle_steering_position"`
-	GlassColorCode              *string              `json:"glass_color_code"`
-	GlassColor                  *ProductListCodeRef  `json:"glass_color"`
-	SunStripColorCode           *string              `json:"sun_strip_color_code"`
-	SunStripColor               *ProductListCodeRef  `json:"sun_strip_color"`
+	GlassColorID                *int                 `json:"glass_color_id"`
+	GlassColor                  *Ref                 `json:"glass_color"`
+	SunStripColorID             *int                 `json:"sun_strip_color_id"`
+	SunStripColor               *Ref                 `json:"sun_strip_color"`
 	GlassChangeCode             *string              `json:"glass_change_code"`
 	GlassChange                 *ProductListCodeRef  `json:"glass_change"`
 	ProcessingComment           *string              `json:"processing_comment"`

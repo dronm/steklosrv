@@ -42,7 +42,7 @@ JOIN public.products AS product_data
 LEFT JOIN public.vehicle_steering_positions AS steering
 	ON steering.code = product_data.vehicle_steering_position_code
 LEFT JOIN public.sun_strip_colors AS sun_strip
-	ON sun_strip.code = product_data.sun_strip_color_code
+	ON sun_strip.id = product_data.sun_strip_color_id
 LEFT JOIN LATERAL (
 	SELECT string_agg(summary_item.label, ', ' ORDER BY summary_item.sort_order, summary_item.label) AS summary
 	FROM (
@@ -88,9 +88,9 @@ LEFT JOIN LATERAL (
 			concat_ws(
 				' ',
 				'полоса',
-				COALESCE(NULLIF(btrim(sun_strip.name), ''), product_data.sun_strip_color_code)
+				COALESCE(NULLIF(btrim(sun_strip.name), ''), sun_strip.code)
 			)
-		WHERE product_data.sun_strip_color_code IS NOT NULL
+		WHERE product_data.sun_strip_color_id IS NOT NULL
 	) AS summary_item
 ) AS technical_summary ON true
 WHERE NOT EXISTS (

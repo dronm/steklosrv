@@ -103,8 +103,8 @@ type Candidate struct {
 	ProductWeightKG             *float64                                      `json:"product_weight"`
 	VehicleSteeringPositionCode *string                                       `json:"vehicle_steering_position_code"`
 	GlassProperty               []models.GlassProperty                        `json:"glass_property"`
-	GlassColorCode              *string                                       `json:"glass_color_code"`
-	SunStripColorCode           *string                                       `json:"sun_strip_color_code"`
+	GlassColorID                *int                                          `json:"glass_color_id"`
+	SunStripColorID             *int                                          `json:"sun_strip_color_id"`
 	SourceTechData              *string                                       `json:"source_tech_data"`
 	SourceFeatures              *string                                       `json:"source_features"`
 	EurocodeFeatures            *string                                       `json:"eurocode_features"`
@@ -124,6 +124,7 @@ type ProductBrandReference struct {
 	ID                         int
 	Code                       string
 	Name                       string
+	BrandGroupID               int
 	GlassManufacturingTypeCode *string
 	ProductClassCodeMain       string
 	ProductClassCodeAlt        *string
@@ -138,4 +139,13 @@ type ProductKindReference struct {
 	ID   int
 	Code eurocode.ProductKind
 	Name string
+}
+
+// CameraCalibrationResolution is the catalogue value selected by an active
+// AGC calibration resolution rule. VehicleBrandID is nil for a generic rule.
+type CameraCalibrationResolution struct {
+	ValueCode               string
+	RuleID                  int
+	VehicleBrandID          *int
+	AGCCalibrationSubstring string
 }

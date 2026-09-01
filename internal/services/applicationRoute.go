@@ -14,7 +14,6 @@ import (
 	"github.com/dronm/steklomarket/internal/models"
 	"github.com/dronm/webapp"
 	wmodels "github.com/dronm/webapp/models"
-	"github.com/jackc/pgx/v5"
 )
 
 type ApplicationRouteService struct {
@@ -218,7 +217,7 @@ func (s *ApplicationRouteService) Sync(
 			item.MenuAvailable,
 		).Scan(&id)
 		if err != nil {
-			if errors.Is(err, pgx.ErrNoRows) {
+			if errors.Is(err, ds.ErrNoRows) {
 				continue
 			}
 			return models.ApplicationRouteSyncResult{}, fmt.Errorf("synchronize application route %q: %w", item.Name, err)

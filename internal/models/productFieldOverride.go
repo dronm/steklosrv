@@ -25,8 +25,8 @@ const (
 	ProductOverrideFieldProductWeight              ProductOverrideField = "product_weight"
 	ProductOverrideFieldVehicleSteeringPosition    ProductOverrideField = "vehicle_steering_position_code"
 	ProductOverrideFieldGlassProperty              ProductOverrideField = "glass_property"
-	ProductOverrideFieldGlassColorCode             ProductOverrideField = "glass_color_code"
-	ProductOverrideFieldSunStripColorCode          ProductOverrideField = "sun_strip_color_code"
+	ProductOverrideFieldGlassColorID               ProductOverrideField = "glass_color_id"
+	ProductOverrideFieldSunStripColorID            ProductOverrideField = "sun_strip_color_id"
 	ProductOverrideFieldSourceTechData             ProductOverrideField = "source_tech_data"
 	ProductOverrideFieldSourceFeatures             ProductOverrideField = "source_features"
 	ProductOverrideFieldEurocodeFeatures           ProductOverrideField = "eurocode_features"
@@ -50,8 +50,8 @@ func ProductOverrideFieldValues() []string {
 		string(ProductOverrideFieldProductWeight),
 		string(ProductOverrideFieldVehicleSteeringPosition),
 		string(ProductOverrideFieldGlassProperty),
-		string(ProductOverrideFieldGlassColorCode),
-		string(ProductOverrideFieldSunStripColorCode),
+		string(ProductOverrideFieldGlassColorID),
+		string(ProductOverrideFieldSunStripColorID),
 		string(ProductOverrideFieldSourceTechData),
 		string(ProductOverrideFieldSourceFeatures),
 		string(ProductOverrideFieldEurocodeFeatures),
@@ -76,8 +76,8 @@ func (v ProductOverrideField) IsValid() bool {
 		ProductOverrideFieldProductWeight,
 		ProductOverrideFieldVehicleSteeringPosition,
 		ProductOverrideFieldGlassProperty,
-		ProductOverrideFieldGlassColorCode,
-		ProductOverrideFieldSunStripColorCode,
+		ProductOverrideFieldGlassColorID,
+		ProductOverrideFieldSunStripColorID,
 		ProductOverrideFieldSourceTechData,
 		ProductOverrideFieldSourceFeatures,
 		ProductOverrideFieldEurocodeFeatures,

@@ -4,6 +4,8 @@ Go backend for product import, Eurocode resolution, manual overrides, product ca
 
 Implementation documentation is maintained in [`docs/`](docs/README.md).
 
+CRUD code generation is provided by the standalone `github.com/dronm/codegen` tool pinned in `go.mod`; project configuration is in [`codegen.yaml`](codegen.yaml). See [`docs/codegen.md`](docs/codegen.md).
+
 Key documents:
 
 - [`docs/product-storage.md`](docs/product-storage.md) — canonical product storage and ownership;

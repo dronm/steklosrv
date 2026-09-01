@@ -2,6 +2,8 @@ module github.com/dronm/steklomarket
 
 go 1.25.0
 
+tool github.com/dronm/codegen/cmd/codegen
+
 replace github.com/dronm/webapp => /home/andrey/go/webapp
 
 replace github.com/dronm/ds/v4 => /home/andrey/go/ds/v4
@@ -11,6 +13,7 @@ replace github.com/dronm/session => /home/andrey/go/session
 replace github.com/dronm/modelbind => /home/andrey/go/modelbind
 
 require (
+	github.com/dronm/codegen v0.1.0
 	github.com/PuerkitoBio/goquery v1.12.0
 	github.com/dronm/ds/v4 v4.0.0-20260612024620-1d1425e7a834
 	github.com/dronm/modelbind v0.0.0-20260523000716-b9d041d5fc56

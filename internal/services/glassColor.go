@@ -48,6 +48,12 @@ func (s *GlassColorService) Create(
 	if err := s.requireDB(); err != nil {
 		return nil, err
 	}
+	if input.Model == nil || input.Model.Code == "" || input.Model.ProductGroupID <= 0 || input.Model.EurocodeGlassTypeCode == "" {
+		return nil, webapp.BadRequest(
+			"glass color code, product group id and Eurocode glass type are required",
+			nil,
+		)
+	}
 
 	result, err := webapp.InsertModelInput(ctx, s.DB, input, nil)
 	if err != nil {
@@ -67,19 +73,16 @@ func (s *GlassColorService) Update(
 	if err := s.requireDB(); err != nil {
 		return wmodels.RowsAffectedResponse{}, err
 	}
-	if input.Keys == nil || input.Keys.Code == "" {
-		return wmodels.RowsAffectedResponse{}, webapp.BadRequest("glass color code is required", nil)
+	if input.Keys == nil || input.Keys.ID <= 0 {
+		return wmodels.RowsAffectedResponse{}, webapp.BadRequest("glass color id is required", nil)
 	}
 
 	rowsAffected, err := webapp.UpdateModelInput(ctx, s.DB, input.Keys, input.Input, nil)
 	if err != nil {
-		return wmodels.RowsAffectedResponse{}, fmt.Errorf("update glass color %s: %w", input.Keys.Code, err)
+		return wmodels.RowsAffectedResponse{}, fmt.Errorf("update glass color %d: %w", input.Keys.ID, err)
 	}
 	if rowsAffected == 0 {
-		return wmodels.RowsAffectedResponse{}, webapp.NotFound(
-			"glass color not found",
-			map[string]any{"code": input.Keys.Code},
-		)
+		return wmodels.RowsAffectedResponse{}, glassColorNotFound(input.Keys.ID)
 	}
 
 	return wmodels.RowsAffectedResponse{RowsAffected: rowsAffected}, nil
@@ -87,7 +90,7 @@ func (s *GlassColorService) Update(
 
 func (s *GlassColorService) Delete(
 	ctx context.Context,
-	code string,
+	id int,
 ) (wmodels.RowsAffectedResponse, error) {
 	if err := s.requireSession(); err != nil {
 		return wmodels.RowsAffectedResponse{}, err
@@ -95,24 +98,21 @@ func (s *GlassColorService) Delete(
 	if err := s.requireDB(); err != nil {
 		return wmodels.RowsAffectedResponse{}, err
 	}
-	if code == "" {
-		return wmodels.RowsAffectedResponse{}, webapp.BadRequest("glass color code is required", nil)
+	if id <= 0 {
+		return wmodels.RowsAffectedResponse{}, webapp.BadRequest("glass color id is required", nil)
 	}
 
 	rowsAffected, err := webapp.DeleteModel(
 		ctx,
 		s.DB,
-		[]types.DBModel{models.GlassColorKey{Code: code}},
+		[]types.DBModel{models.GlassColorKey{ID: id}},
 		nil,
 	)
 	if err != nil {
-		return wmodels.RowsAffectedResponse{}, fmt.Errorf("delete glass color %s: %w", code, err)
+		return wmodels.RowsAffectedResponse{}, fmt.Errorf("delete glass color %d: %w", id, err)
 	}
 	if rowsAffected == 0 {
-		return wmodels.RowsAffectedResponse{}, webapp.NotFound(
-			"glass color not found",
-			map[string]any{"code": code},
-		)
+		return wmodels.RowsAffectedResponse{}, glassColorNotFound(id)
 	}
 
 	return wmodels.RowsAffectedResponse{RowsAffected: rowsAffected}, nil
@@ -120,7 +120,7 @@ func (s *GlassColorService) Delete(
 
 func (s *GlassColorService) Detail(
 	ctx context.Context,
-	code string,
+	id int,
 ) (*models.GlassColor, error) {
 	if err := s.requireSession(); err != nil {
 		return nil, err
@@ -128,21 +128,21 @@ func (s *GlassColorService) Detail(
 	if err := s.requireDB(); err != nil {
 		return nil, err
 	}
-	if code == "" {
-		return nil, webapp.BadRequest("glass color code is required", nil)
+	if id <= 0 {
+		return nil, webapp.BadRequest("glass color id is required", nil)
 	}
 
 	result, err := webapp.FetchModel(
 		ctx,
 		s.DB,
-		models.GlassColorKey{Code: code},
+		models.GlassColorKey{ID: id},
 		&models.GlassColor{},
 	)
 	if err != nil {
 		if errors.Is(err, ds.ErrNoRows) {
-			return nil, webapp.NotFound("glass color not found", map[string]any{"code": code})
+			return nil, glassColorNotFound(id)
 		}
-		return nil, fmt.Errorf("fetch glass color %s: %w", code, err)
+		return nil, fmt.Errorf("fetch glass color %d: %w", id, err)
 	}
 
 	return result, nil
@@ -171,6 +171,10 @@ func (s *GlassColorService) List(
 		Rows: rows,
 		Agg:  total,
 	}, nil
+}
+
+func glassColorNotFound(id int) error {
+	return webapp.NotFound("glass color not found", map[string]any{"id": id})
 }
 
 func (s *GlassColorService) requireSession() error {

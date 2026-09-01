@@ -2,6 +2,10 @@
 
 This directory contains implementation-oriented documentation for the backend.
 
+## Development infrastructure
+
+1. [Code generation](codegen.md) — standalone generator tool dependency, `codegen.yaml`, commands, schema ownership, and generated registry integration.
+
 ## Product domain
 
 1. [Product storage](product-storage.md) — the product data model, table ownership, catalogues, features, parameter values, and read projections.
@@ -11,6 +15,8 @@ This directory contains implementation-oriented documentation for the backend.
 5. [Vehicle-group product bindings](vehicle-group-product-bindings.md) — the **Стёкла** workflow, transient selections, distribution snapshots, and persistent product bindings.
 6. [Vehicle-group glass summary catalogues](vehicle-group-glass-summary-catalogues.md) — product-class ordering, editable summary columns, and compact sun-strip names.
 7. [Vehicle-group subgroup glass summary](vehicle-group-glass-summary.md) — calculated class rows, selected-column conditions, effective per-product applicability, and subgroup-only removal.
+8. [Product binding and marketplace text generation](product-binding-marketplace-text-generation.md) — analogue-group propagation, offer activation rules, immutable template revisions, and marketplace draft generation.
+9. [Marketplace card generation: Avito example](marketplace-card-generation-avito.md) — exact template execution order, conditional line rendering, draft layout, and the current empty-title limitation.
 
 ## Vehicle domain
 
@@ -46,7 +52,8 @@ Update these documents whenever a migration changes one of the following:
 - `glass_features`, feature-parameter catalogues, or glass panel metadata;
 - Eurocode option-to-feature parsing semantics;
 - product-to-vehicle-group distribution tables;
+- marketplace template revisions and generated drafts/cards;
 - vehicle-group subgroup/body analogue calculation rules;
 - product-domain routes or permissions.
 
-The current documentation reflects the backend through migration `000123_always_applicable_feature_parameter_values`, including persistent pre-parse Eurocode ownership, separate athermal/determal properties, required glass-parameter validation, the canonical VehicleBrand country reference, editable glass catalogues, effective product applicability, subgroup glass summaries, and server-calculated body analogues.
+The current documentation reflects the backend through migration `000142_texts_workbook_rules`, including persistent pre-parse Eurocode ownership, separate athermal/determal properties, required glass-parameter validation, the canonical VehicleBrand country reference, editable glass catalogues, effective product applicability, subgroup glass summaries, server-calculated body analogues, analogue offer binding, immutable card-template revisions, and marketplace draft generation.

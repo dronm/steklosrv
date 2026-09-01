@@ -16,26 +16,62 @@ func TestProductBrandImportedValues(t *testing.T) {
 
 	rows := fetchCollectionRows(t, c, "/api/product-brands", 500)
 	expected := map[string]map[string]any{
-		"AGC": {
-			"name":                          "AGC Automotive",
-			"production_company":            "AGC Automotive",
-			"glass_manufacturing_type_code": "laminated",
-			"product_class_code_main":       "OEM",
-			"product_class_code_alt":        "ARG",
+		"AGC|laminated": {
+			"name":                    "AGC Automotive",
+			"brand_group_id":          1,
+			"product_class_code_main": "OEM",
+			"product_class_code_alt":  "ARG",
 		},
-		"Benson": {
-			"name":                          "Benson Toughenlite",
-			"production_company":            "Dongguan Benson Automobile Glass Co.",
-			"glass_manufacturing_type_code": "tempered",
-			"product_class_code_main":       "OM",
-			"product_class_code_alt":        "ANL",
+		"AGC|tempered": {
+			"name":                    "AGC Automotive",
+			"brand_group_id":          1,
+			"product_class_code_main": "OEM",
+			"product_class_code_alt":  "ARG",
 		},
-		"Olimpia": {
-			"name":                          "Olimpia AutoGlass",
-			"production_company":            "Olimpia Oto Camlari Auto Glass",
-			"glass_manufacturing_type_code": "tempered",
-			"product_class_code_main":       "OEM",
-			"product_class_code_alt":        "ARG",
+		"Benson|laminated": {
+			"name":                    "Benson Lamishield",
+			"brand_group_id":          3,
+			"product_class_code_main": "OM",
+			"product_class_code_alt":  "ANL",
+		},
+		"Benson|tempered": {
+			"name":                    "Benson Toughenlite",
+			"brand_group_id":          3,
+			"product_class_code_main": "OM",
+			"product_class_code_alt":  "ANL",
+		},
+		"ОСС-кант|laminated": {
+			"brand_group_id":          4,
+			"product_class_code_main": "ANL",
+			"product_class_code_alt":  nil,
+		},
+		"ОСС-кант|tempered": {
+			"brand_group_id":          4,
+			"product_class_code_main": "OEM",
+			"product_class_code_alt":  "ARG",
+		},
+		"Olimpia|laminated": {
+			"brand_group_id":          1,
+			"product_class_code_main": "ARG",
+			"product_class_code_alt":  nil,
+		},
+		"Olimpia|tempered": {
+			"brand_group_id":          1,
+			"product_class_code_main": "OEM",
+			"product_class_code_alt":  "ARG",
+		},
+		"БОР|": {
+			"brand_group_id": 2,
+		},
+		"FYG|": {
+			"brand_group_id": 3,
+		},
+		"КМК|": {
+			"brand_group_id": 4,
+		},
+		"Guardian|": {
+			"name":           "Guardian Automotive",
+			"brand_group_id": 1,
 		},
 	}
 
@@ -47,39 +83,45 @@ func TestProductBrandImportedValues(t *testing.T) {
 		}
 
 		code, _ := row["code"].(string)
-		expectedFields, exists := expected[code]
+		glassType, _ := row["glass_manufacturing_type_code"].(string)
+		key := code + "|" + glassType
+		expectedFields, exists := expected[key]
 		if !exists {
 			continue
 		}
 
-		found[code] = true
+		found[key] = true
 		if IntFromJSON(t, row, "country_id") <= 0 {
-			t.Fatalf("expected %s country_id to be positive, got %v", code, row["country_id"])
+			t.Fatalf("expected %s country_id to be positive, got %v", key, row["country_id"])
 		}
 		if IntFromJSON(t, row, "production_country_id") <= 0 {
 			t.Fatalf(
 				"expected %s production_country_id to be positive, got %v",
-				code,
+				key,
 				row["production_country_id"],
 			)
 		}
 
 		for field, expectedValue := range expectedFields {
-			if row[field] != expectedValue {
+			actualValue := row[field]
+			if field == "brand_group_id" {
+				actualValue = IntFromJSON(t, row, field)
+			}
+			if actualValue != expectedValue {
 				t.Fatalf(
 					"expected imported product brand %s field %s=%v, got %v",
-					code,
+					key,
 					field,
 					expectedValue,
-					row[field],
+					actualValue,
 				)
 			}
 		}
 	}
 
-	for code := range expected {
-		if !found[code] {
-			t.Fatalf("expected imported product brand %q", code)
+	for key := range expected {
+		if !found[key] {
+			t.Fatalf("expected imported product brand %q", key)
 		}
 	}
 }
@@ -148,10 +190,10 @@ func TestProductBrandCRUD(t *testing.T) {
 		CreateBody: map[string]any{
 			"code":                          TestID("PRODUCT_BRAND"),
 			"name":                          "Integration test brand",
-			"description":                   "Created by integration test",
 			"country_id":                    countryID,
 			"production_company":            "Integration production company",
 			"production_country_id":         productionCountryID,
+			"brand_group_id":                2,
 			"glass_manufacturing_type_code": glassManufacturingTypeCode,
 			"product_class_code_main":       productClassCodeMain,
 			"product_class_code_alt":        productClassCodeAlt,
@@ -160,6 +202,7 @@ func TestProductBrandCRUD(t *testing.T) {
 		UpdateBody: map[string]any{
 			"name":               "Updated integration test brand",
 			"production_company": "Updated integration production company",
+			"brand_group_id":     4,
 			"is_active":          false,
 		},
 		KeyFromBody: IDKey,
@@ -175,6 +218,9 @@ func TestProductBrandCRUD(t *testing.T) {
 					productionCountryID,
 					detail["production_country_id"],
 				)
+			}
+			if IntFromJSON(t, detail, "brand_group_id") != 2 {
+				t.Fatalf("expected brand_group_id=2, got %v", detail["brand_group_id"])
 			}
 			if detail["production_company"] != "Integration production company" {
 				t.Fatalf("unexpected production_company: %v", detail["production_company"])
@@ -209,6 +255,9 @@ func TestProductBrandCRUD(t *testing.T) {
 			}
 			if detail["production_company"] != "Updated integration production company" {
 				t.Fatalf("unexpected updated production_company: %v", detail["production_company"])
+			}
+			if IntFromJSON(t, detail, "brand_group_id") != 4 {
+				t.Fatalf("expected updated brand_group_id=4, got %v", detail["brand_group_id"])
 			}
 			if detail["is_active"] != false {
 				t.Fatalf("expected product brand is_active=false, got %v", detail["is_active"])
@@ -276,6 +325,7 @@ func createProductBrand(t *testing.T, c *Client, prefix string) int {
 		"country_id":                    countryID,
 		"production_company":            TestID(prefix + "_COMPANY"),
 		"production_country_id":         productionCountryID,
+		"brand_group_id":                1,
 		"glass_manufacturing_type_code": glassManufacturingTypeCode,
 		"product_class_code_main":       productClassCodeMain,
 		"product_class_code_alt":        productClassCodeAlt,

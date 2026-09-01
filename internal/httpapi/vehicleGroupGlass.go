@@ -37,11 +37,11 @@ func vehicleGroupGlassRoutes(api *webapp.Group) {
 	)
 
 	api.PATCH(
-		"/vehicle-groups/{vehicleGroupID}/glasses/variants/{vehicleGroupVariantID}/summary-conditions",
-		webapp.WithName("vehicleGroupGlass.summaryConditions"),
-		webapp.WithPermission("vehicleGroupGlass.summaryConditions"),
-		webapp.WithService("VehicleGroupGlass", "SaveSummaryConditions"),
-		webapp.WithBinder(vehicleGroupGlassSummaryConditionsBinder()),
+		"/vehicle-groups/{vehicleGroupID}/glasses/variants/{vehicleGroupVariantID}/summary-annotations",
+		webapp.WithName("vehicleGroupGlass.summaryAnnotations"),
+		webapp.WithPermission("vehicleGroupGlass.summaryAnnotations"),
+		webapp.WithService("VehicleGroupGlass", "SaveSummaryAnnotations"),
+		webapp.WithBinder(vehicleGroupGlassSummaryAnnotationsBinder()),
 	)
 
 	api.DELETE(
@@ -133,7 +133,7 @@ func vehicleGroupGlassVariantSummaryBinder() webapp.Binder {
 	}
 }
 
-func vehicleGroupGlassSummaryConditionsBinder() webapp.Binder {
+func vehicleGroupGlassSummaryAnnotationsBinder() webapp.Binder {
 	return func(r *http.Request) (any, error) {
 		requestRaw, err := vehicleGroupGlassVariantSummaryBinder()(r)
 		if err != nil {
@@ -144,14 +144,14 @@ func vehicleGroupGlassSummaryConditionsBinder() webapp.Binder {
 			return nil, fmt.Errorf("unexpected subgroup summary request type %T", requestRaw)
 		}
 
-		var input models.VehicleGroupGlassSummaryConditionsInput
+		var input models.VehicleGroupGlassSummaryAnnotationsInput
 		decoder := json.NewDecoder(r.Body)
 		decoder.DisallowUnknownFields()
 		if err := decoder.Decode(&input); err != nil {
-			return nil, fmt.Errorf("decode subgroup summary conditions: %w", err)
+			return nil, fmt.Errorf("decode subgroup summary annotations: %w", err)
 		}
 
-		return models.VehicleGroupGlassSummaryConditionsRequest{
+		return models.VehicleGroupGlassSummaryAnnotationsRequest{
 			VehicleGroupID:        request.VehicleGroupID,
 			VehicleGroupVariantID: request.VehicleGroupVariantID,
 			Input:                 input,

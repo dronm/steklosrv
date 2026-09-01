@@ -1,0 +1,318 @@
+BEGIN;
+
+-- An analogue distribution is a separate group-local snapshot. Keeping the
+-- source link makes the propagation traceable without violating the existing
+-- invariant that every distribution contains only its own group's hierarchy.
+ALTER TABLE public.vehicle_group_product_distributions
+	ADD COLUMN source_distribution_id integer
+		REFERENCES public.vehicle_group_product_distributions(id) ON DELETE SET NULL;
+
+CREATE INDEX vehicle_group_product_distributions_source_idx
+	ON public.vehicle_group_product_distributions(source_distribution_id)
+	WHERE source_distribution_id IS NOT NULL;
+
+ALTER TABLE public.product_offers
+	ADD COLUMN generation_state text NOT NULL DEFAULT 'dirty',
+	ADD COLUMN generation_error text,
+	ADD COLUMN generated_at timestamptz,
+	ADD COLUMN generation_attempts integer NOT NULL DEFAULT 0,
+	ADD CONSTRAINT product_offers_generation_state_check
+		CHECK (generation_state IN ('dirty', 'processing', 'ready', 'error')),
+	ADD CONSTRAINT product_offers_generation_attempts_check
+		CHECK (generation_attempts >= 0);
+
+-- The editor tables remain mutable. Every revision below is an immutable JSON
+-- snapshot used by drafts/cards so later template edits cannot rewrite them.
+CREATE TABLE public.card_template_revisions (
+	card_template_id integer NOT NULL
+		REFERENCES public.card_templates(id) ON DELETE CASCADE,
+	revision bigint NOT NULL,
+	snapshot jsonb NOT NULL,
+	created_at timestamptz NOT NULL DEFAULT now(),
+	PRIMARY KEY (card_template_id, revision),
+	CONSTRAINT card_template_revisions_revision_check CHECK (revision > 0),
+	CONSTRAINT card_template_revisions_snapshot_object_check
+		CHECK (jsonb_typeof(snapshot) = 'object')
+);
+
+CREATE OR REPLACE FUNCTION public.card_template_snapshot(p_card_template_id integer)
+RETURNS jsonb
+LANGUAGE sql
+VOLATILE
+AS $$
+	SELECT jsonb_build_object(
+		'template', jsonb_build_object(
+			'id', template.id,
+			'code', template.code,
+			'name', template.name,
+			'marketplace_code', template.marketplace_code,
+			'product_kind_id', template.product_kind_id,
+			'revision', template.revision,
+			'is_active', template.is_active
+		),
+		'blocks', COALESCE((
+			SELECT jsonb_agg(
+				jsonb_build_object(
+					'id', block.id,
+					'code', block.code,
+					'output_field', mapping.output_field,
+					'sort_order', mapping.sort_order,
+					'separator_before', mapping.separator_before,
+					'is_active', block.is_active,
+					'lines', COALESCE((
+						SELECT jsonb_agg(
+							jsonb_build_object(
+								'id', line.id,
+								'code', line.code,
+								'sort_order', line.sort_order,
+								'text_template', line.text_template,
+								'renderer_code', line.renderer_code,
+								'condition', line.condition,
+								'params', line.params,
+								'selection_group', line.selection_group,
+								'priority', line.priority,
+								'is_active', line.is_active
+							)
+							ORDER BY line.sort_order, line.priority, line.id
+						)
+						FROM public.card_block_lines AS line
+						WHERE line.card_block_id = block.id
+					), '[]'::jsonb)
+				)
+				ORDER BY mapping.sort_order, block.id
+			)
+			FROM public.card_template_blocks AS mapping
+			JOIN public.card_blocks AS block
+				ON block.id = mapping.card_block_id
+			WHERE mapping.card_template_id = template.id
+		), '[]'::jsonb)
+	)
+	FROM public.card_templates AS template
+	WHERE template.id = p_card_template_id;
+$$;
+
+CREATE OR REPLACE FUNCTION public.card_template_capture_revision()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+	INSERT INTO public.card_template_revisions (
+		card_template_id,
+		revision,
+		snapshot
+	)
+	VALUES (
+		NEW.id,
+		NEW.revision,
+		public.card_template_snapshot(NEW.id)
+	)
+	ON CONFLICT (card_template_id, revision) DO NOTHING;
+
+	UPDATE public.product_offers AS offer
+	SET
+		generation_state = 'dirty',
+		generation_error = NULL
+	FROM public.product_vehicle_groups AS binding
+	JOIN public.products AS product
+		ON product.id = binding.product_id
+	WHERE offer.product_vehicle_group_id = binding.id
+		AND (
+			NEW.product_kind_id IS NULL
+			OR product.product_kind_id = NEW.product_kind_id
+		);
+
+	RETURN NULL;
+END;
+$$;
+
+CREATE TRIGGER card_templates_capture_revision
+-- Revision is incremented by card_templates_before_update(), including when
+-- the original UPDATE only names updated_at. A column-specific UPDATE OF
+-- trigger would not observe those changes because PostgreSQL checks the
+-- original SET list rather than values changed by a BEFORE trigger.
+AFTER INSERT OR UPDATE ON public.card_templates
+FOR EACH ROW
+EXECUTE FUNCTION public.card_template_capture_revision();
+
+INSERT INTO public.card_template_revisions (
+	card_template_id,
+	revision,
+	snapshot
+)
+SELECT
+	template.id,
+	template.revision,
+	public.card_template_snapshot(template.id)
+FROM public.card_templates AS template
+ON CONFLICT (card_template_id, revision) DO NOTHING;
+
+CREATE TABLE public.product_offer_marketplace_drafts (
+	id integer GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+	product_offer_id integer NOT NULL
+		REFERENCES public.product_offers(id) ON DELETE CASCADE,
+	card_template_id integer NOT NULL,
+	card_template_revision bigint NOT NULL,
+	marketplace_code text NOT NULL
+		REFERENCES public.marketplaces(code) ON DELETE RESTRICT,
+	title text NOT NULL DEFAULT '',
+	description text NOT NULL DEFAULT '',
+	is_current boolean NOT NULL DEFAULT true,
+	created_at timestamptz NOT NULL DEFAULT now(),
+	updated_at timestamptz NOT NULL DEFAULT now(),
+	CONSTRAINT product_offer_marketplace_drafts_revision_fkey
+		FOREIGN KEY (card_template_id, card_template_revision)
+		REFERENCES public.card_template_revisions(card_template_id, revision)
+		ON DELETE RESTRICT,
+	CONSTRAINT product_offer_marketplace_drafts_revision_uq
+		UNIQUE (product_offer_id, card_template_id, card_template_revision)
+);
+
+CREATE UNIQUE INDEX product_offer_marketplace_drafts_current_uq
+	ON public.product_offer_marketplace_drafts(product_offer_id, card_template_id)
+	WHERE is_current;
+
+CREATE INDEX product_offer_marketplace_drafts_offer_idx
+	ON public.product_offer_marketplace_drafts(product_offer_id, marketplace_code, id);
+
+CREATE TRIGGER product_offer_marketplace_drafts_set_updated_at
+BEFORE UPDATE ON public.product_offer_marketplace_drafts
+FOR EACH ROW
+EXECUTE FUNCTION public.card_configuration_set_updated_at();
+
+CREATE TABLE public.product_offer_marketplace_cards (
+	id integer GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+	product_offer_id integer NOT NULL
+		REFERENCES public.product_offers(id) ON DELETE CASCADE,
+	draft_id integer NOT NULL
+		REFERENCES public.product_offer_marketplace_drafts(id) ON DELETE RESTRICT,
+	card_template_id integer NOT NULL,
+	card_template_revision bigint NOT NULL,
+	marketplace_code text NOT NULL
+		REFERENCES public.marketplaces(code) ON DELETE RESTRICT,
+	title text NOT NULL DEFAULT '',
+	description text NOT NULL DEFAULT '',
+	published_at timestamptz NOT NULL DEFAULT now(),
+	CONSTRAINT product_offer_marketplace_cards_revision_fkey
+		FOREIGN KEY (card_template_id, card_template_revision)
+		REFERENCES public.card_template_revisions(card_template_id, revision)
+		ON DELETE RESTRICT
+);
+
+CREATE INDEX product_offer_marketplace_cards_offer_idx
+	ON public.product_offer_marketplace_cards(product_offer_id, marketplace_code, published_at DESC);
+
+CREATE OR REPLACE VIEW public.product_offer_marketplace_drafts_list AS
+SELECT
+	draft.id,
+	draft.product_offer_id,
+	draft.card_template_id,
+	draft.card_template_revision,
+	draft.marketplace_code,
+	draft.title,
+	draft.description,
+	draft.is_current,
+	draft.created_at,
+	draft.updated_at,
+	concat_ws(
+		' ',
+		draft.id::text,
+		offer.seller_article_num,
+		draft.marketplace_code,
+		draft.title,
+		draft.description
+	) AS search_column
+FROM public.product_offer_marketplace_drafts AS draft
+JOIN public.product_offers AS offer
+	ON offer.id = draft.product_offer_id;
+
+CREATE OR REPLACE VIEW public.product_offers_list AS
+SELECT
+	offer.id,
+	offer.product_vehicle_group_id,
+	binding.product_id,
+	binding.vehicle_group_id,
+	offer.seller_article_num,
+	offer.title,
+	offer.description,
+	offer.media_set_id,
+	public.products_ref(product) AS product,
+	public.vehicle_groups_ref(vehicle_group) AS vehicle_group,
+	CASE
+		WHEN media_set.id IS NULL THEN NULL
+		ELSE json_build_object(
+			'keys', json_build_object('id', media_set.id),
+			'descr', media_set.name,
+			'dataType', 'media_sets'
+		)
+	END AS media_set,
+	offer.is_active,
+	offer.created_at,
+	offer.updated_at,
+	concat_ws(
+		' ',
+		offer.id::text,
+		offer.seller_article_num,
+		offer.title,
+		offer.description,
+		product.article_num,
+		product.description,
+		vehicle_group.article_num,
+		vehicle_group.name_cache,
+		media_set.name
+	) AS search_column,
+	offer.generation_state,
+	offer.generation_error,
+	offer.generated_at,
+	offer.generation_attempts
+FROM public.product_offers AS offer
+JOIN public.product_vehicle_groups AS binding
+	ON binding.id = offer.product_vehicle_group_id
+JOIN public.products AS product
+	ON product.id = binding.product_id
+JOIN public.vehicle_groups AS vehicle_group
+	ON vehicle_group.id = binding.vehicle_group_id
+LEFT JOIN public.media_sets AS media_set
+	ON media_set.id = offer.media_set_id;
+
+GRANT SELECT, INSERT
+	ON TABLE public.card_template_revisions
+	TO steklo;
+
+GRANT SELECT, INSERT, UPDATE, DELETE
+	ON TABLE
+		public.product_offer_marketplace_drafts,
+		public.product_offer_marketplace_cards
+	TO steklo;
+
+GRANT SELECT
+	ON TABLE public.product_offer_marketplace_drafts_list
+	TO steklo;
+
+GRANT USAGE, SELECT
+	ON SEQUENCE
+		public.product_offer_marketplace_drafts_id_seq,
+		public.product_offer_marketplace_cards_id_seq
+	TO steklo;
+
+WITH required(code, description) AS (
+	VALUES
+		('productOffer.generate', 'Generate marketplace drafts for a product offer'),
+		('productOfferDraft.list', 'List generated marketplace drafts')
+)
+INSERT INTO public.permissions(code, description)
+SELECT code, description
+FROM required
+ON CONFLICT (code) DO UPDATE
+SET description = EXCLUDED.description;
+
+WITH required(permission_code) AS (
+	VALUES
+		('productOffer.generate'),
+		('productOfferDraft.list')
+)
+INSERT INTO public.role_permissions(role_id, permission_code)
+SELECT 'admin', permission_code
+FROM required
+ON CONFLICT DO NOTHING;
+
+COMMIT;

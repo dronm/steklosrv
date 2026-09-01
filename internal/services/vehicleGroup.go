@@ -176,6 +176,15 @@ func (s *VehicleGroupService) Update(
 		})
 	}
 
+	if input.Input.Model != nil && (
+		input.Input.IsPresent("is_active") ||
+			input.Input.IsPresent("article_num") ||
+			input.Input.IsPresent("name_cache")) {
+		if err := syncProductOffersForVehicleGroup(ctx, s.DB, input.Keys.ID); err != nil {
+			return wmodels.RowsAffectedResponse{}, err
+		}
+	}
+
 	return wmodels.RowsAffectedResponse{
 		RowsAffected: rowsAffected,
 	}, nil

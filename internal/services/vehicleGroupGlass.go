@@ -61,11 +61,14 @@ func (s *VehicleGroupGlassService) Context(
 	result := &models.VehicleGroupGlassContext{VehicleGroupID: vehicleGroupID}
 	if err := conn.QueryRow(ctx, `
 		SELECT
-			COALESCE(NULLIF(btrim(name_cache), ''), id::text),
-			eurocode
-		FROM public.vehicle_groups
-		WHERE id = $1
-	`, vehicleGroupID).Scan(&result.Name, &result.Eurocode); err != nil {
+			vehicle_model.vehicle_brand_id,
+			COALESCE(NULLIF(btrim(vehicle_group.name_cache), ''), vehicle_group.id::text),
+			vehicle_group.eurocode
+		FROM public.vehicle_groups AS vehicle_group
+		JOIN public.vehicle_models AS vehicle_model
+			ON vehicle_model.id = vehicle_group.vehicle_model_id
+		WHERE vehicle_group.id = $1
+	`, vehicleGroupID).Scan(&result.VehicleBrandID, &result.Name, &result.Eurocode); err != nil {
 		if errors.Is(err, ds.ErrNoRows) {
 			return nil, webapp.NotFound("vehicle group not found", map[string]any{"id": vehicleGroupID})
 		}
@@ -82,6 +85,16 @@ func (s *VehicleGroupGlassService) Context(
 			variant.year_to,
 			variant.restyling_num,
 			variant.is_active,
+			EXISTS (
+				SELECT 1
+				FROM public.vehicle_group_variant_glass_summary_annotations AS annotation
+				WHERE annotation.vehicle_group_variant_id = variant.id
+					AND (
+						NULLIF(btrim(annotation.condition_text), '') IS NOT NULL
+						OR NULLIF(btrim(annotation.differences_text), '') IS NOT NULL
+						OR NULLIF(btrim(annotation.features_text), '') IS NOT NULL
+					)
+			) AS has_summary_annotations,
 			body.id,
 			COALESCE(
 				NULLIF(btrim(body.descr_cache), ''),
@@ -126,6 +139,7 @@ func (s *VehicleGroupGlassService) Context(
 			&variant.YearTo,
 			&variant.Restyling,
 			&variant.IsActive,
+			&variant.HasSummaryAnnotations,
 			&bodyID,
 			&bodyName,
 			&bodyYearFrom,
@@ -469,6 +483,23 @@ func (s *VehicleGroupGlassService) Distribute(
 		}
 	}
 
+	analogueBindingIDs, err := createAnalogueVehicleGroupBindings(
+		ctx,
+		tx,
+		distributionID,
+		request.VehicleGroupID,
+		productIDs,
+		userID,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	allBindingIDs := append(append([]int(nil), bindingIDs...), analogueBindingIDs...)
+	if err := syncProductOffersForBindingIDs(ctx, tx, allBindingIDs); err != nil {
+		return nil, err
+	}
+
 	sort.Ints(boundProductIDs)
 
 	if err := tx.Commit(ctx); err != nil {
@@ -484,6 +515,260 @@ func (s *VehicleGroupGlassService) Distribute(
 		BoundProductIDs:        boundProductIDs,
 		BoundProductCount:      len(boundProductIDs),
 	}, nil
+}
+
+type analogueVehicleGroupScope struct {
+	variantIDs map[int]struct{}
+	bodyIDs    map[int]struct{}
+}
+
+// createAnalogueVehicleGroupBindings expands the selected source subgroups
+// through the undirected, transitive vehicle_group_variant_twins graph. Each
+// target group receives its own immutable distribution snapshot because the
+// database intentionally forbids cross-group variant/body rows in one
+// distribution. Inactive groups keep the binding and receive an offer later,
+// when VehicleGroupService.Update activates the group.
+func createAnalogueVehicleGroupBindings(
+	ctx context.Context,
+	tx ds.Tx,
+	sourceDistributionID int,
+	sourceVehicleGroupID int,
+	productIDs []int,
+	createdBy *int,
+) ([]int, error) {
+	rows, err := tx.Query(ctx, `
+		WITH RECURSIVE
+		selected_source_variants(variant_id) AS (
+			SELECT distribution_variant.vehicle_group_variant_id
+			FROM public.vehicle_group_product_distribution_variants AS distribution_variant
+			WHERE distribution_variant.distribution_id = $1
+
+			UNION
+
+			SELECT body.vehicle_group_variant_id
+			FROM public.vehicle_group_product_distribution_bodies AS distribution_body
+			JOIN public.vehicle_group_bodies AS body
+				ON body.id = distribution_body.vehicle_group_body_id
+			WHERE distribution_body.distribution_id = $1
+		),
+		connected_variants(variant_id) AS (
+			SELECT variant_id
+			FROM selected_source_variants
+
+			UNION
+
+			SELECT CASE
+				WHEN twin.variant_id_a = connected.variant_id THEN twin.variant_id_b
+				ELSE twin.variant_id_a
+			END
+			FROM connected_variants AS connected
+			JOIN public.vehicle_group_variant_twins AS twin
+				ON twin.variant_id_a = connected.variant_id
+				OR twin.variant_id_b = connected.variant_id
+		),
+		target_variants AS (
+			SELECT DISTINCT
+				variant.vehicle_group_id,
+				variant.id AS vehicle_group_variant_id
+			FROM connected_variants AS connected
+			JOIN public.vehicle_group_variants AS variant
+				ON variant.id = connected.variant_id
+			WHERE variant.vehicle_group_id <> $2
+				AND variant.is_active
+		)
+		SELECT
+			target.vehicle_group_id,
+			target.vehicle_group_variant_id,
+			body.id AS vehicle_group_body_id
+		FROM target_variants AS target
+		LEFT JOIN public.vehicle_group_bodies AS body
+			ON body.vehicle_group_variant_id = target.vehicle_group_variant_id
+			AND body.is_active
+		ORDER BY
+			target.vehicle_group_id,
+			target.vehicle_group_variant_id,
+			body.id
+	`, sourceDistributionID, sourceVehicleGroupID)
+	if err != nil {
+		return nil, fmt.Errorf("select analogue vehicle group scopes: %w", err)
+	}
+	defer rows.Close()
+
+	scopes := make(map[int]*analogueVehicleGroupScope)
+	groupIDs := make([]int, 0)
+	for rows.Next() {
+		var groupID int
+		var variantID int
+		var bodyID *int
+		if err := rows.Scan(&groupID, &variantID, &bodyID); err != nil {
+			return nil, fmt.Errorf("scan analogue vehicle group scope: %w", err)
+		}
+
+		scope, exists := scopes[groupID]
+		if !exists {
+			scope = &analogueVehicleGroupScope{
+				variantIDs: make(map[int]struct{}),
+				bodyIDs:    make(map[int]struct{}),
+			}
+			scopes[groupID] = scope
+			groupIDs = append(groupIDs, groupID)
+		}
+		scope.variantIDs[variantID] = struct{}{}
+		if bodyID != nil {
+			scope.bodyIDs[*bodyID] = struct{}{}
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate analogue vehicle group scopes: %w", err)
+	}
+	rows.Close()
+
+	sort.Ints(groupIDs)
+	allBindingIDs := make([]int, 0, len(groupIDs)*len(productIDs))
+	for _, groupID := range groupIDs {
+		if _, err := tx.Exec(
+			ctx,
+			"SELECT pg_advisory_xact_lock($1::integer, $2::integer)",
+			vehicleGroupGlassAdvisoryLockNamespace+1,
+			groupID,
+		); err != nil {
+			return nil, fmt.Errorf("lock analogue vehicle group %d distribution: %w", groupID, err)
+		}
+
+		variantIDs := sortedSetIDs(scopes[groupID].variantIDs)
+		bodyIDs := sortedSetIDs(scopes[groupID].bodyIDs)
+
+		var distributionID int
+		if err := tx.QueryRow(ctx, `
+			INSERT INTO public.vehicle_group_product_distributions (
+				vehicle_group_id,
+				whole_group_selected,
+				created_by,
+				source_distribution_id
+			)
+			VALUES ($1, false, $2, $3)
+			RETURNING id
+		`, groupID, createdBy, sourceDistributionID).Scan(&distributionID); err != nil {
+			return nil, fmt.Errorf("insert analogue vehicle group %d distribution: %w", groupID, err)
+		}
+
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO public.vehicle_group_product_distribution_variants (
+				distribution_id,
+				vehicle_group_variant_id
+			)
+			SELECT $1, unnest($2::integer[])
+		`, distributionID, variantIDs); err != nil {
+			return nil, fmt.Errorf("insert analogue vehicle group %d variants: %w", groupID, err)
+		}
+
+		if len(bodyIDs) > 0 {
+			if _, err := tx.Exec(ctx, `
+				INSERT INTO public.vehicle_group_product_distribution_bodies (
+					distribution_id,
+					vehicle_group_body_id
+				)
+				SELECT $1, unnest($2::integer[])
+			`, distributionID, bodyIDs); err != nil {
+				return nil, fmt.Errorf("insert analogue vehicle group %d bodies: %w", groupID, err)
+			}
+		}
+
+		var lastLineNum int
+		if err := tx.QueryRow(ctx, `
+			SELECT COALESCE(max(line_num), 0)
+			FROM public.product_vehicle_groups
+			WHERE vehicle_group_id = $1
+		`, groupID).Scan(&lastLineNum); err != nil {
+			return nil, fmt.Errorf("select analogue vehicle group %d last line number: %w", groupID, err)
+		}
+
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO public.product_vehicle_groups (
+				distribution_id,
+				line_num,
+				product_id,
+				vehicle_group_id
+			)
+			SELECT
+				$1,
+				$2 + selected_product.ordinality::integer,
+				selected_product.product_id,
+				$3
+			FROM unnest($4::integer[]) WITH ORDINALITY
+				AS selected_product(product_id, ordinality)
+			ON CONFLICT (product_id, vehicle_group_id) DO NOTHING
+		`, distributionID, lastLineNum, groupID, productIDs); err != nil {
+			return nil, fmt.Errorf("insert analogue vehicle group %d product bindings: %w", groupID, err)
+		}
+
+		bindingRows, err := tx.Query(ctx, `
+			SELECT id
+			FROM public.product_vehicle_groups
+			WHERE vehicle_group_id = $1
+				AND product_id = ANY($2::integer[])
+			ORDER BY id
+		`, groupID, productIDs)
+		if err != nil {
+			return nil, fmt.Errorf("select analogue vehicle group %d product bindings: %w", groupID, err)
+		}
+
+		groupBindingIDs := make([]int, 0, len(productIDs))
+		for bindingRows.Next() {
+			var bindingID int
+			if err := bindingRows.Scan(&bindingID); err != nil {
+				bindingRows.Close()
+				return nil, fmt.Errorf("scan analogue vehicle group %d product binding: %w", groupID, err)
+			}
+			groupBindingIDs = append(groupBindingIDs, bindingID)
+		}
+		if err := bindingRows.Err(); err != nil {
+			bindingRows.Close()
+			return nil, fmt.Errorf("iterate analogue vehicle group %d product bindings: %w", groupID, err)
+		}
+		bindingRows.Close()
+
+		if len(groupBindingIDs) != len(productIDs) {
+			return nil, fmt.Errorf(
+				"analogue vehicle group %d has %d bindings for %d products",
+				groupID,
+				len(groupBindingIDs),
+				len(productIDs),
+			)
+		}
+
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO public.product_vehicle_group_variants (
+				product_vehicle_group_id,
+				vehicle_group_variant_id
+			)
+			SELECT binding.binding_id, variant.variant_id
+			FROM unnest($1::integer[]) AS binding(binding_id)
+			CROSS JOIN unnest($2::integer[]) AS variant(variant_id)
+			ON CONFLICT DO NOTHING
+		`, groupBindingIDs, variantIDs); err != nil {
+			return nil, fmt.Errorf("insert analogue vehicle group %d effective variants: %w", groupID, err)
+		}
+
+		if len(bodyIDs) > 0 {
+			if _, err := tx.Exec(ctx, `
+				INSERT INTO public.product_vehicle_group_bodies (
+					product_vehicle_group_id,
+					vehicle_group_body_id
+				)
+				SELECT binding.binding_id, body.body_id
+				FROM unnest($1::integer[]) AS binding(binding_id)
+				CROSS JOIN unnest($2::integer[]) AS body(body_id)
+				ON CONFLICT DO NOTHING
+			`, groupBindingIDs, bodyIDs); err != nil {
+				return nil, fmt.Errorf("insert analogue vehicle group %d effective bodies: %w", groupID, err)
+			}
+		}
+
+		allBindingIDs = append(allBindingIDs, groupBindingIDs...)
+	}
+
+	return allBindingIDs, nil
 }
 
 func (s *VehicleGroupGlassService) requireSessionAndDB() error {

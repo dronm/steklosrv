@@ -410,7 +410,7 @@ func fetchProductEurocodeSource(
 				COALESCE(product.source_tech_data, ''),
 				COALESCE(product.source_features, ''),
 				product_kind.name,
-				COALESCE(product.glass_color_code, ''),
+				COALESCE(glass_color.code, ''),
 				product.product_width,
 				product.product_height,
 				product.product_weight
@@ -421,6 +421,8 @@ func fetchProductEurocodeSource(
 				ON supplier.id = product.supplier_id
 			JOIN public.product_kinds AS product_kind
 				ON product_kind.id = product.product_kind_id
+			LEFT JOIN public.glass_colors AS glass_color
+				ON glass_color.id = product.glass_color_id
 			WHERE product.id = $1
 			FOR UPDATE OF product
 		`,
