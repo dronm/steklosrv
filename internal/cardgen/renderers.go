@@ -7,6 +7,8 @@ import (
 	"strings"
 )
 
+// registerDefaultRenderers registers every renderer code supported by the
+// package. The codes correspond to card_block_lines.renderer_code values.
 func registerDefaultRenderers(engine *Engine) {
 	engine.Register("product_intro", renderProductIntro)
 	engine.Register("glass_properties", renderGlassProperties)
@@ -35,18 +37,23 @@ func registerDefaultRenderers(engine *Engine) {
 	engine.Register("oem_cross_numbers", renderOEMCrossNumbers)
 	engine.Register("oem_number_variants", renderOEMNumberVariants)
 	engine.Register("manufacturer_articles", renderManufacturerArticles)
+	engine.Register("applicability_intro", renderApplicabilityIntro)
+	engine.Register("applicability_vehicles", renderApplicabilityVehicles)
+	engine.Register("applicability_steering", renderApplicabilitySteering)
+	engine.Register("applicability_annotations", renderApplicabilityAnnotations)
+	engine.Register("applicability_calibration", renderApplicabilityCalibration)
+	engine.Register("option_adas_camera", renderOptionADASCamera)
+	engine.Register("option_sun_strip", renderOptionSunStrip)
 }
 
+// renderProductIntro builds the introductory product sentence with glass type,
+// brand, country, and the principal product options.
 func renderProductIntro(input Input, _ SnapshotLine) (string, error) {
 	parts := []string{glassTypeTitle(input.EurocodeGlassTypeCode), "стекло"}
 	if input.Brand.BrandGroupID == 1 || input.Brand.BrandGroupID == 2 {
 		parts = append(parts, "оригинального производителя")
 	}
-	brand := strings.TrimSpace(input.Brand.Name)
-	if input.Brand.CountryName != "" {
-		brand += " (" + strings.TrimSpace(input.Brand.CountryName) + ")"
-	}
-	parts = append(parts, brand)
+	parts = append(parts, brandDisplayName(input.Brand))
 
 	options := baseOptions(input)
 	if len(options) == 0 {
@@ -58,6 +65,7 @@ func renderProductIntro(input Input, _ SnapshotLine) (string, error) {
 	return compactWhitespace(strings.Join(nonEmpty(parts), " ")) + ";", nil
 }
 
+// renderGlassProperties describes the glass color and sun-strip properties.
 func renderGlassProperties(input Input, _ SnapshotLine) (string, error) {
 	properties := make([]string, 0, 2)
 	if value := strings.TrimSpace(input.GlassColorName); value != "" {
@@ -77,6 +85,7 @@ func renderGlassProperties(input Input, _ SnapshotLine) (string, error) {
 	return prefix + " " + strings.Join(properties, ", ") + ";", nil
 }
 
+// renderVehicleApplicability lists compatible vehicles and steering position.
 func renderVehicleApplicability(input Input, _ SnapshotLine) (string, error) {
 	if len(input.VehicleApplicability) == 0 {
 		return "", nil
@@ -91,6 +100,7 @@ func renderVehicleApplicability(input Input, _ SnapshotLine) (string, error) {
 	return result + ".", nil
 }
 
+// renderGlassType converts the Eurocode glass type to a human-readable line.
 func renderGlassType(input Input, _ SnapshotLine) (string, error) {
 	value := strings.ToLower(glassTypeTitle(input.EurocodeGlassTypeCode))
 	if value == "" {
@@ -99,6 +109,8 @@ func renderGlassType(input Input, _ SnapshotLine) (string, error) {
 	return "тип автостекла: " + value + ";", nil
 }
 
+// renderInstallationSide determines the installation side from the Eurocode
+// glass type.
 func renderInstallationSide(input Input, _ SnapshotLine) (string, error) {
 	side := ""
 	switch strings.ToUpper(strings.TrimSpace(input.EurocodeGlassTypeCode)) {
@@ -117,6 +129,7 @@ func renderInstallationSide(input Input, _ SnapshotLine) (string, error) {
 	return "сторона установки: " + side + ";", nil
 }
 
+// renderTechnicalData describes manufacturing, mounting, and product quality.
 func renderTechnicalData(input Input, _ SnapshotLine) (string, error) {
 	manufacturing := strings.TrimSpace(input.GlassManufacturingName)
 	switch strings.ToLower(manufacturing) {
@@ -140,6 +153,7 @@ func renderTechnicalData(input Input, _ SnapshotLine) (string, error) {
 	return compactWhitespace(strings.Join(nonEmpty(parts), " ")), nil
 }
 
+// renderDimensionsWeight renders available product dimensions and net weight.
 func renderDimensionsWeight(input Input, _ SnapshotLine) (string, error) {
 	parts := make([]string, 0, 2)
 	if input.Width != nil && input.Height != nil {
@@ -155,6 +169,7 @@ func renderDimensionsWeight(input Input, _ SnapshotLine) (string, error) {
 	return strings.Join(parts, " "), nil
 }
 
+// renderBrand renders the product brand when it is available.
 func renderBrand(input Input, _ SnapshotLine) (string, error) {
 	if strings.TrimSpace(input.Brand.Name) == "" {
 		return "", nil
@@ -162,6 +177,8 @@ func renderBrand(input Input, _ SnapshotLine) (string, error) {
 	return "бренд: " + strings.TrimSpace(input.Brand.Name) + ";", nil
 }
 
+// renderManufacturer resolves manufacturer text from line parameters, then
+// falls back to the brand production company or brand name.
 func renderManufacturer(input Input, line SnapshotLine) (string, error) {
 	if brandTexts, ok := line.Params["brand_text"].(map[string]any); ok {
 		if value, ok := brandTexts[input.Brand.Code].(string); ok && strings.TrimSpace(value) != "" {
@@ -178,6 +195,7 @@ func renderManufacturer(input Input, line SnapshotLine) (string, error) {
 	return "производитель: " + value, nil
 }
 
+// renderSilkscreen describes perimeter silkscreen for bonded glass.
 func renderSilkscreen(input Input, _ SnapshotLine) (string, error) {
 	if strings.EqualFold(strings.TrimSpace(input.GlassMountCode), "bonded") {
 		return "- шелкография (чёрная окантовка по периметру стекла);", nil
@@ -185,10 +203,14 @@ func renderSilkscreen(input Input, _ SnapshotLine) (string, error) {
 	return "", nil
 }
 
+// renderSunStrip normalizes the configured marketplace sun-strip text as a
+// list line.
 func renderSunStrip(input Input, _ SnapshotLine) (string, error) {
 	return ensureListLine(input.SunStripMarketplaceName), nil
 }
 
+// renderSensorWindow describes windows for rain and light sensors, including
+// their arrangement or shape.
 func renderSensorWindow(input Input, _ SnapshotLine) (string, error) {
 	rain := input.HasFeature("rain_sensor")
 	light := input.HasFeature("light_sensor")
@@ -210,11 +232,13 @@ func renderSensorWindow(input Input, _ SnapshotLine) (string, error) {
 	return label + ";", nil
 }
 
+// renderCameraWindow describes ADAS camera windows, calibration system, count,
+// and shape.
 func renderCameraWindow(input Input, _ SnapshotLine) (string, error) {
 	if !input.HasFeature("adas_camera") {
 		return "", nil
 	}
-	count := 1
+	count := 0
 	if value := input.Parameter("camera_count").Integer; value != nil && *value > 0 {
 		count = *value
 	}
@@ -231,42 +255,44 @@ func renderCameraWindow(input Input, _ SnapshotLine) (string, error) {
 	return label + ";", nil
 }
 
+// renderHumiditySensor describes the humidity sensor according to its mounting
+// parameter.
 func renderHumiditySensor(input Input, _ SnapshotLine) (string, error) {
 	if !input.HasFeature("humidity_sensor") {
 		return "", nil
 	}
 	mount := parameterFirst(input.Parameter("silkscreen_window_mount").Codes)
 	switch mount {
+	case "sensor":
+		return "- на стекле смонтирован датчик запотевания (влажности);", nil
 	case "window":
 		return "- окно под датчик запотевания (влажности);", nil
 	case "place":
 		return "- место под датчик запотевания (влажности);", nil
 	default:
-		return "- на стекле смонтирован датчик запотевания (влажности);", nil
+		return "", nil
 	}
 }
 
+// renderOptionMount describes sensor, camera, and mirror mounting hardware.
 func renderOptionMount(input Input, _ SnapshotLine) (string, error) {
 	parameter := input.Parameter("option_mount_type")
 	code := parameterFirst(parameter.Codes)
 	text := optionMountPhrase(code)
-	if text == "" {
-		if !input.HasFeature("rain_sensor") &&
-			!input.HasFeature("light_sensor") &&
-			!input.HasFeature("humidity_sensor") &&
-			!input.HasFeature("adas_camera") &&
-			!input.HasFeature("universal_mount") &&
-			!input.HasFeature("camera_heat") {
-			return "", nil
-		}
-		text = "без крепежа"
-	}
 	if input.HasFeature("camera_heat") {
-		text += " (с обогревом камеры)"
+		if text != "" {
+			text += " "
+		}
+		text += "(с обогревом камеры)"
+	}
+	if text == "" {
+		return "", nil
 	}
 	return "- " + text + ";", nil
 }
 
+// renderMountingAccessories describes universal and additional mounting
+// accessories.
 func renderMountingAccessories(input Input, _ SnapshotLine) (string, error) {
 	universal := input.HasFeature("universal_mount")
 	additional := input.HasFeature("additional_equipment")
@@ -282,39 +308,51 @@ func renderMountingAccessories(input Input, _ SnapshotLine) (string, error) {
 	}
 }
 
+// renderHeating lists the enabled heating systems and connector type.
 func renderHeating(input Input, _ SnapshotLine) (string, error) {
-	parts := make([]string, 0, 3)
-	if input.HasFeature("wiper_heat") {
-		parts = append(parts, "обогрев зоны покоя щёток стеклоочистителей (дворников), тип обогрева - нитевый")
-	}
-	if input.HasFeature("full_heat_wire") {
-		parts = append(parts, "полный обогрев всего стекла, тип обогрева - нитевый")
-	}
-	if input.HasFeature("full_heat_film") {
-		parts = append(parts, "полный обогрев всего стекла, тип обогрева - плёночный")
+	text := ""
+	wiper := input.HasFeature("wiper_heat")
+	wire := input.HasFeature("full_heat_wire")
+	film := input.HasFeature("full_heat_film")
+	switch {
+	case wiper && wire:
+		text = "полный обогрев всего стекла и дополнительно зоны покоя щёток стеклоочистителей (дворников), тип обогрева - нитевый"
+	case wiper && film:
+		text = "полный обогрев всего стекла, тип обогрева - плёночный (токообогреваемое покрытие) и обогрев зоны покоя щёток стеклоочистителей (дворников)"
+	case wiper:
+		text = "обогрев зоны покоя щёток стеклоочистителей (дворников), тип обогрева - нитевый"
+	case wire:
+		text = "полный обогрев всего стекла, тип обогрева - нитевый"
+	case film:
+		text = "полный обогрев всего стекла, тип обогрева - плёночный (токообогреваемое покрытие)"
 	}
 	if parameterFirst(input.Parameter("connector_type").Codes) == "original" {
-		parts = append(parts, "с оригинальными коннекторами (фишками разъемов)")
+		if text != "" {
+			text += " "
+		}
+		text += "с оригинальными коннекторами (фишками разъемов)"
 	}
-	if len(parts) == 0 {
+	if text == "" {
 		return "", nil
 	}
-	return strings.Join(parts, ", ") + ";", nil
+	return text + ";", nil
 }
 
+// renderAntennas lists the enabled emergency, radio, GPS, and television
+// antennas.
 func renderAntennas(input Input, _ SnapshotLine) (string, error) {
 	parts := make([]string, 0, 4)
+	if input.HasFeature("antenna") {
+		parts = append(parts, "салонная антенна, усиливающая сигнал и расположенная в области, исключающей экранирование")
+	}
 	if input.HasFeature("era_glonass_antenna") {
 		parts = append(parts, "место под датчики системы тревожного оповещения транспортного средства (Эра-Глонасс)")
 	}
-	if input.HasFeature("antenna") {
-		parts = append(parts, "салонная радиоантенна")
-	}
 	if input.HasFeature("gps_antenna") {
-		parts = append(parts, "GPS-антенна")
+		parts = append(parts, "салонная антенна, усиливающая сигнал сотовой связи и расположенная в области, исключающей экранирование")
 	}
 	if input.HasFeature("tv_antenna") {
-		parts = append(parts, "ТВ-антенна")
+		parts = append(parts, "салонная антенна, усиливающая ТВ-сигнал и расположенная в области, исключающей экранирование")
 	}
 	if len(parts) == 0 {
 		return "", nil
@@ -322,6 +360,7 @@ func renderAntennas(input Input, _ SnapshotLine) (string, error) {
 	return strings.Join(parts, ", ") + ";", nil
 }
 
+// renderVINWindow renders the VIN window option when present.
 func renderVINWindow(input Input, _ SnapshotLine) (string, error) {
 	if !input.HasFeature("vin_window") {
 		return "", nil
@@ -329,6 +368,7 @@ func renderVINWindow(input Input, _ SnapshotLine) (string, error) {
 	return "окно под VIN-код;", nil
 }
 
+// renderEncapsulation describes glass encapsulation and moulding type.
 func renderEncapsulation(input Input, _ SnapshotLine) (string, error) {
 	if !input.HasFeature("encapsulation") {
 		return "", nil
@@ -337,9 +377,11 @@ func renderEncapsulation(input Input, _ SnapshotLine) (string, error) {
 	if text := mouldingPhrase(code); text != "" {
 		return text + ";", nil
 	}
-	return "инкапсуляция (литой молдинг по периметру стекла);", nil
+	return "", nil
 }
 
+// renderGlassChange renders the normalized glass-change description and adds
+// punctuation when needed.
 func renderGlassChange(input Input, _ SnapshotLine) (string, error) {
 	value := strings.TrimSpace(input.GlassChangeName)
 	if value == "" {
@@ -351,6 +393,8 @@ func renderGlassChange(input Input, _ SnapshotLine) (string, error) {
 	return value, nil
 }
 
+// renderCertificationMarking builds the safety-glass marking statement from
+// product class, glass type, construction, and brand.
 func renderCertificationMarking(input Input, _ SnapshotLine) (string, error) {
 	prefix := "Стекло"
 	if input.HasProductClass("OEM") || input.HasProductClass("ARG") {
@@ -366,10 +410,12 @@ func renderCertificationMarking(input Input, _ SnapshotLine) (string, error) {
 		prefix,
 		typeText,
 		construction,
-		strings.TrimSpace(input.Brand.Name),
+		brandDisplayName(input.Brand),
 	)), nil
 }
 
+// renderCertificationCompliance renders GOST and customs-union compliance text
+// for OEM and ARG product classes.
 func renderCertificationCompliance(input Input, _ SnapshotLine) (string, error) {
 	if !input.HasProductClass("OEM") && !input.HasProductClass("ARG") {
 		return "", nil
@@ -377,6 +423,7 @@ func renderCertificationCompliance(input Input, _ SnapshotLine) (string, error) 
 	return "Изготовлено в соответствии с ГОСТом 32565-2013 «Стекло безопасное для наземного транспорта. Технические условия». Соответствует требованиям Технического регламента Таможенного союза 018/2011 «О безопасности колёсных транспортных средств».", nil
 }
 
+// renderPrimaryOEMNumber renders the first original number marked as primary.
 func renderPrimaryOEMNumber(input Input, _ SnapshotLine) (string, error) {
 	for _, number := range input.OriginalNumbers {
 		if number.IsPrimary {
@@ -390,6 +437,7 @@ func renderPrimaryOEMNumber(input Input, _ SnapshotLine) (string, error) {
 	return "", nil
 }
 
+// renderOEMCrossNumbers renders unique non-primary formatted OEM numbers.
 func renderOEMCrossNumbers(input Input, _ SnapshotLine) (string, error) {
 	values := make([]string, 0, len(input.OriginalNumbers))
 	for _, number := range input.OriginalNumbers {
@@ -403,6 +451,7 @@ func renderOEMCrossNumbers(input Input, _ SnapshotLine) (string, error) {
 	return "Оригинальные кросс-номера (номера замен): " + strings.Join(uniqueStrings(values), " / "), nil
 }
 
+// renderOEMNumberVariants renders unique unformatted original-number variants.
 func renderOEMNumberVariants(input Input, _ SnapshotLine) (string, error) {
 	values := make([]string, 0, len(input.OriginalNumbers))
 	for _, number := range input.OriginalNumbers {
@@ -416,6 +465,8 @@ func renderOEMNumberVariants(input Input, _ SnapshotLine) (string, error) {
 	return "Варианты написания: " + strings.Join(uniqueStrings(values), " / "), nil
 }
 
+// renderManufacturerArticles combines the Eurocode, product article, and
+// manufacturer articles in marketplace order.
 func renderManufacturerArticles(input Input, _ SnapshotLine) (string, error) {
 	values := make([]string, 0, len(input.BrandArticles)+2)
 	if strings.TrimSpace(input.Eurocode) != "" {
@@ -440,6 +491,133 @@ func renderManufacturerArticles(input Input, _ SnapshotLine) (string, error) {
 	return "Еврокод и артикулы производителей стекла: " + strings.Join(values, " / "), nil
 }
 
+// renderApplicabilityIntro builds the workbook introduction to the expanded
+// vehicle/body applicability list.
+func renderApplicabilityIntro(input Input, _ SnapshotLine) (string, error) {
+	parts := []string{
+		"Данное",
+		strings.ToLower(glassTypeTitle(input.EurocodeGlassTypeCode)),
+		"стекло",
+	}
+	if input.HasProductClass("OEM") || input.HasProductClass("ARG") {
+		parts = append(parts, "оригинального")
+	}
+	parts = append(
+		parts,
+		"производителя",
+		brandDisplayName(input.Brand),
+		"точно подходит для следующих моделей машин:",
+	)
+
+	return compactWhitespace(strings.Join(nonEmpty(parts), " ")), nil
+}
+
+// renderApplicabilityVehicles emits one workbook-format line per applicable
+// vehicle body.
+func renderApplicabilityVehicles(input Input, _ SnapshotLine) (string, error) {
+	lines := make([]string, 0, len(input.VehicleApplicabilityDetails))
+	for _, value := range input.VehicleApplicabilityDetails {
+		value = strings.TrimSpace(value)
+		if value == "" {
+			continue
+		}
+		value = strings.TrimRight(value, ";") + ";"
+		lines = append(lines, value)
+	}
+
+	return strings.Join(uniqueStrings(lines), "\n"), nil
+}
+
+// renderApplicabilitySteering renders the product-level steering restriction.
+func renderApplicabilitySteering(input Input, _ SnapshotLine) (string, error) {
+	switch strings.ToUpper(strings.TrimSpace(input.SteeringPositionCode)) {
+	case "R", "RHD":
+		return "данное автостекло устанавливается только на модели с правым расположением руля;", nil
+	case "L", "LHD":
+		return "данное автостекло устанавливается только на модели с левым расположением руля;", nil
+	default:
+		return "", nil
+	}
+}
+
+// renderApplicabilityAnnotations formats the condition, difference, and
+// feature notes entered for applicable vehicle subgroups.
+func renderApplicabilityAnnotations(input Input, _ SnapshotLine) (string, error) {
+	lines := make([]string, 0, len(input.ApplicabilityAnnotations))
+	for _, annotation := range input.ApplicabilityAnnotations {
+		condition := strings.TrimSpace(annotation.Condition)
+		if condition == "" {
+			continue
+		}
+		parts := make([]string, 0, 3)
+		lowerCondition := strings.ToLower(condition)
+		switch {
+		case strings.HasPrefix(lowerCondition, "подходит только"):
+		case strings.HasPrefix(lowerCondition, "подходит "):
+			condition = "подходит только " + strings.TrimSpace(condition[len("подходит "):])
+		default:
+			condition = "подходит только " + condition
+		}
+		parts = append(parts, condition)
+		if differences := trimWrappingPunctuation(annotation.Differences, "(", ")"); differences != "" {
+			parts = append(parts, "("+differences+")")
+		}
+		if features := strings.TrimSpace(annotation.Features); features != "" {
+			features = strings.TrimSpace(strings.TrimLeft(features, "-–—"))
+			if features != "" {
+				parts = append(parts, "- "+features)
+			}
+		}
+		if value := compactWhitespace(strings.Join(parts, " ")); value != "" {
+			lines = append(lines, value)
+		}
+	}
+
+	return strings.Join(uniqueStrings(lines), "\n"), nil
+}
+
+// renderApplicabilityCalibration renders the workbook warning associated with
+// the selected camera-calibration code.
+func renderApplicabilityCalibration(input Input, _ SnapshotLine) (string, error) {
+	parameter := input.Parameter("camera_calibration")
+	code := strings.ToLower(parameterFirst(parameter.Codes))
+	text := calibrationWarningText(code)
+	if text == "" {
+		text = strings.TrimSpace(parameterFirst(parameter.Descriptions))
+	}
+	if text == "" {
+		return "", nil
+	}
+
+	return "Важно: " + text + "!", nil
+}
+
+// renderOptionSunStrip emits the options-section explanation whenever a
+// sun-strip catalogue value is assigned to the product.
+func renderOptionSunStrip(input Input, _ SnapshotLine) (string, error) {
+	if strings.TrimSpace(input.SunStripColorName) == "" &&
+		strings.TrimSpace(input.SunStripMarketplaceName) == "" {
+		return "", nil
+	}
+
+	return "- солнцезащитная полоса (светофильтр, расположенный в верхней части ветрового стекла, снижающий интенсивность солнечного света, тем самым, обеспечивая защиту глаз, особенно в зимнее время, когда солнце длительное время находится на уровне глаз. На стёклах оригинальных производителей солнцезащитная полоса выполнена в виде цветного градиента, плавно переходящего в цвет стекла, высота всегда чётко сертифицирована по ГОСТу);", nil
+}
+
+// renderOptionADASCamera selects the singular or plural workbook wording from
+// the configured camera count.
+func renderOptionADASCamera(input Input, _ SnapshotLine) (string, error) {
+	if !input.HasFeature("adas_camera") {
+		return "", nil
+	}
+	label := "камера ассистентов"
+	if count := input.Parameter("camera_count").Integer; count != nil && *count > 1 {
+		label = "камеры ассистентов"
+	}
+	return "- " + label + " (автоматическое включение дальнего света фар на трассе, обнаружение дорожных знаков, удержание автомобиля в полосе и иных функций, обеспечивающих работу систем безопасности и помощи водителю);", nil
+}
+
+// baseOptions returns the compact list of principal sensors, cameras, heating,
+// and special properties used in the introductory sentence.
 func baseOptions(input Input) []string {
 	result := make([]string, 0, 8)
 	rain := input.HasFeature("rain_sensor")
@@ -459,14 +637,23 @@ func baseOptions(input Input) []string {
 	}
 	if input.HasFeature("adas_camera") {
 		count := input.Parameter("camera_count").Integer
-		if count != nil && *count == 1 {
+		if count == nil || *count <= 1 {
 			result = append(result, "камера (ассистентов)")
 		} else {
 			result = append(result, "камеры (ассистентов)")
 		}
 	}
+	if input.HasFeature("antenna") {
+		result = append(result, "антенна")
+	}
 	if input.HasFeature("era_glonass_antenna") {
 		result = append(result, "Эра-Глонасс")
+	}
+	if input.HasFeature("gps_antenna") {
+		result = append(result, "GPS-антенна")
+	}
+	if input.HasFeature("tv_antenna") {
+		result = append(result, "ТВ-антенна")
 	}
 	if input.HasFeature("wiper_heat") {
 		result = append(result, "обогрев дворников")
@@ -483,6 +670,7 @@ func baseOptions(input Input) []string {
 	return result
 }
 
+// glassTypeTitle maps a Eurocode glass type to its Russian display title.
 func glassTypeTitle(code string) string {
 	switch strings.ToUpper(strings.TrimSpace(code)) {
 	case "A", "C":
@@ -502,12 +690,70 @@ func glassTypeTitle(code string) string {
 	}
 }
 
+// brandDisplayName formats the brand consistently with the workbook's
+// marketplace-display column.
+func brandDisplayName(brand Brand) string {
+	if displayName := strings.TrimSpace(brand.DisplayName); displayName != "" {
+		return displayName
+	}
+	name := strings.TrimSpace(brand.Name)
+	country := strings.TrimSpace(brand.CountryName)
+	if name == "" || country == "" {
+		return name
+	}
+	return name + " (" + country + ")"
+}
+
+// calibrationWarningText maps camera-calibration catalogue codes to the
+// explanatory text from the workbook's Properties table.
+func calibrationWarningText(code string) string {
+	switch strings.ToLower(strings.TrimSpace(code)) {
+	case "static", "стат":
+		return "после замены стекла для корректной работы всех система помощи водителю ADAS необходима статическая калибровка камеры"
+	case "dynamic", "динам":
+		return "после замены стекла для корректной работы всех система помощи водителю ADAS желательна динамическая калибровка камеры"
+	case "static_dynamic", "стат&динам":
+		return "после замены стекла для корректной работы всех система помощи водителю ADAS необходимы статическая и динамическая калибровки камеры"
+	case "kafas":
+		return "после замены стекла для корректной работы всех система помощи водителю KAFAS/КАФАС желательна динамическая калибровка камеры"
+	case "afl":
+		return "после замены стекла для корректной работы адаптивной системой освещения AFL желательна динамическая калибровка камеры"
+	case "afl_plus", "afl+":
+		return "после замены стекла для корректной работы адаптивной системой освещения AFL необходима статическая калибровка камеры"
+	case "ils":
+		return "после замены стекла для корректной работы адаптивной системой освещения ILS / Multibeam LED необходима статическая калибровка камеры"
+	case "digital":
+		return "после замены стекла для корректной работы адаптивной системой освещения Multibeam LED / Digital Light необходимы статическая и динамическая калибровки камеры"
+	case "matrix":
+		return "после замены стекла для корректной работы адаптивной системой освещения AFS / Matrix LED необходима статическая калибровка камеры"
+	case "pdls":
+		return "после замены стекла для корректной работы адаптивной системой освещения PDLS необходима статическая калибровка камеры"
+	case "afs":
+		return "после замены стекла для корректной работы адаптивной системой освещения AFS необходима статическая калибровка камеры"
+	case "iq":
+		return "после замены стекла для корректной работы адаптивной системой освещения AFS / IQ.Light необходима статическая калибровка камеры"
+	case "tss":
+		return "после замены стекла для корректной работы всех система активной помощи водителю Toyota Safety Sense необходима статическая калибровка камеры"
+	case "lss":
+		return "после замены стекла для корректной работы всех система активной помощи водителю Lexus Safety System+ необходима статическая калибровка камеры"
+	case "eyesight":
+		return "после замены стекла для корректной работы всех система помощи водителю EyeSight необходимы статическая и динамическая калибровки камеры"
+	case "not_required", "-":
+		return "калибровка камеры после замены стекла не требуется"
+	case "required", "+", "unknown", "???":
+		return "требуется калибровка камеры после замены стекла"
+	default:
+		return ""
+	}
+}
+
+// sensorShapePhrase maps a sensor-window shape code to Russian text.
 func sensorShapePhrase(code string) string {
 	switch code {
 	case "small_circle":
-		return "малой круглой формы"
+		return "круглой формы, диаметр - 28 мм."
 	case "large_circle":
-		return "большой круглой формы"
+		return "круглой формы, диаметр - 40 мм."
 	case "drop":
 		return "каплевидной формы"
 	case "rectangle":
@@ -519,25 +765,43 @@ func sensorShapePhrase(code string) string {
 	}
 }
 
+// cameraCalibrationPhrase maps a calibration code to the corresponding ADAS
+// system phrase.
 func cameraCalibrationPhrase(code string) string {
 	switch code {
-	case "", "not_required", "unknown":
+	case "", "not_required", "required", "unknown", "-", "+", "???":
 		return ""
 	case "kafas":
-		return "системы KAFAS"
+		return "системы KAFAS/КАФАС"
 	case "afl", "afl_plus":
 		return "системы AFL"
+	case "ils":
+		return "системы ILS / Multibeam LED"
+	case "digital":
+		return "системы LED / Digital Light"
+	case "matrix":
+		return "системы AFS / Matrix LED"
+	case "pdls":
+		return "системы PDLS"
+	case "afs":
+		return "системы AFS"
+	case "iq":
+		return "системы AFS / IQ.Light"
 	case "tss":
 		return "системы Toyota Safety Sense"
 	case "lss":
 		return "системы Lexus Safety System+"
 	case "eyesight":
 		return "системы EyeSight"
-	default:
+	case "static", "dynamic", "static_dynamic":
 		return "системы ADAS"
+	default:
+		return ""
 	}
 }
 
+// cameraShapePhrase describes a camera-window shape for the supplied camera
+// count.
 func cameraShapePhrase(code string, count int) string {
 	countText := numberOfCameras(count)
 	switch code {
@@ -556,66 +820,88 @@ func cameraShapePhrase(code string, count int) string {
 	case "two_trapezoids_cutout":
 		return "в форме двух трапеций и выреза под " + countText
 	case "cutout":
-		return "в форме выреза под " + countText
+		return "вырез в шелкографии под " + countText
+	case "unknown", "???":
+		return "трапеция под " + countText
 	default:
 		return ""
 	}
 }
 
+// numberOfCameras returns a grammatically suitable Russian camera count.
 func numberOfCameras(count int) string {
-	if count <= 1 {
+	switch count {
+	case 0:
+		return "камеру"
+	case 1:
+		return "одну камеру"
+	case 2:
+		return "две камеры"
+	case 3:
+		return "три камеры"
+	case 4:
+		return "четыре камеры"
+	case 5:
+		return "пять камер"
+	}
+	if count < 0 {
 		return "одну камеру"
 	}
-	if count == 2 {
-		return "две камеры"
-	}
-	return strconv.Itoa(count) + " камеры"
+	return strconv.Itoa(count) + " камер"
 }
 
+// optionMountPhrase maps an option-mount code to Russian marketplace text.
 func optionMountPhrase(code string) string {
 	switch code {
 	case "rain_mirror":
-		return "крепления под датчик дождя и зеркало"
+		return "крепёж под датчики (дождя и света), крепление зеркала"
 	case "rain_equals_mirror":
-		return "единое крепление датчика дождя и зеркала"
+		return "крепёж под датчики (дождя и света) и зеркало"
 	case "mirror":
-		return "крепление салонного зеркала"
+		return "крепление зеркала"
 	case "lens_mirror":
-		return "крепления линзы и салонного зеркала"
+		return "линза под датчики (дождя и света), крепление зеркала"
 	case "rain_camera_equals_mirror":
-		return "единое крепление датчика дождя, камеры и зеркала"
+		return "крепёж под датчики (дождя и света), камеру и зеркало"
 	case "camera_equals_mirror":
-		return "единое крепление камеры и зеркала"
+		return "крепёж под камеру и зеркало"
 	case "rain_equals_mirror_bracket":
-		return "универсальная скоба датчика дождя и зеркала"
+		return "скоба под датчики (дождя и света) и зеркало"
 	case "rain_humidity_mirror":
-		return "крепления датчиков дождя, запотевания и зеркала"
+		return "крепёж под датчики (дождя, света и запотевания), крепление зеркала"
 	case "rain_humidity_equals_mirror":
-		return "единое крепление датчиков дождя, запотевания и зеркала"
+		return "крепёж под датчики (дождя, света и запотевания) и зеркало"
+	case "none", "unknown", "-", "???":
+		return "без крепежа"
 	default:
 		return ""
 	}
 }
 
+// mouldingPhrase maps a moulding code to an encapsulation description.
 func mouldingPhrase(code string) string {
 	switch code {
 	case "top_bottom":
-		return "инкапсуляция (оригинальный молдинг сверху и снизу)"
+		return "инкапсуляция (оригинальные молдинги верхний и нижний)"
 	case "perimeter":
-		return "инкапсуляция (оригинальный П-образный молдинг - литой сверху и с боков)"
+		return "инкапсуляция (оригинальный П-образный молдинг  - литой сверху и с боков)"
 	case "bottom":
-		return "инкапсуляция (оригинальный нижний молдинг)"
+		return "инкапсуляция (оригинальный молдинг нижний)"
 	case "top":
-		return "инкапсуляция (оригинальный верхний молдинг)"
+		return "инкапсуляция (оригинальный молдинг верхний)"
 	case "perimeter_bottom":
-		return "инкапсуляция (оригинальный П-образный и нижний молдинги)"
+		return "инкапсуляция (оригинальные молдинги П-образный и нижний)"
 	case "left_perimeter":
-		return "инкапсуляция (оригинальный левый и П-образный молдинги)"
+		return "инкапсуляция (оригинальные молдинги боковые - левый и правый)"
+	case "unknown", "???":
+		return "инкапсуляция (оригинальные молдинги)"
 	default:
 		return ""
 	}
 }
 
+// ensureListLine trims a value and ensures list prefix and terminal
+// punctuation.
 func ensureListLine(value string) string {
 	value = strings.TrimSpace(value)
 	if value == "" {
@@ -630,6 +916,20 @@ func ensureListLine(value string) string {
 	return value
 }
 
+// trimWrappingPunctuation removes one optional pair of wrapper characters
+// without changing the annotation text inside it.
+func trimWrappingPunctuation(value string, left string, right string) string {
+	value = strings.TrimSpace(value)
+	if strings.HasPrefix(value, left) {
+		value = strings.TrimSpace(strings.TrimPrefix(value, left))
+	}
+	if strings.HasSuffix(value, right) {
+		value = strings.TrimSpace(strings.TrimSuffix(value, right))
+	}
+	return value
+}
+
+// parameterFirst returns the trimmed first parameter value, if any.
 func parameterFirst(values []string) string {
 	if len(values) == 0 {
 		return ""
@@ -637,10 +937,12 @@ func parameterFirst(values []string) string {
 	return strings.TrimSpace(values[0])
 }
 
+// formatDecimal formats a decimal without unnecessary trailing zeroes.
 func formatDecimal(value float64) string {
 	return strconv.FormatFloat(value, 'f', -1, 64)
 }
 
+// brandArticleOrder returns the display priority for known manufacturer codes.
 func brandArticleOrder(code string) int {
 	switch strings.ToUpper(strings.TrimSpace(code)) {
 	case "AGC":
@@ -658,6 +960,8 @@ func brandArticleOrder(code string) int {
 	}
 }
 
+// uniqueStrings removes empty and case-insensitive duplicate strings while
+// retaining the first occurrence order.
 func uniqueStrings(values []string) []string {
 	result := make([]string, 0, len(values))
 	seen := make(map[string]struct{}, len(values))
@@ -676,10 +980,12 @@ func uniqueStrings(values []string) []string {
 	return result
 }
 
+// compactWhitespace collapses all whitespace runs to single spaces.
 func compactWhitespace(value string) string {
 	return strings.Join(strings.Fields(value), " ")
 }
 
+// nonEmpty trims values and removes empty entries without changing order.
 func nonEmpty(values []string) []string {
 	result := make([]string, 0, len(values))
 	for _, value := range values {

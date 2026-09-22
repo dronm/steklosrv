@@ -99,7 +99,7 @@ func TestFormatVehicleGroupBodyAnalogueRestylingAndNoIndexes(t *testing.T) {
 		},
 	}
 	compact := formatVehicleGroupBodyAnalogueCompact(source)
-	compactWant := "Toyota Camry (XV70/71) VIII рестайлинг 1 (2021-2023 г.) China Market"
+	compactWant := "Toyota Camry (XV70/71) VIII рестайлинг (2021-2023 г.) China Market"
 	if compact != compactWant {
 		t.Fatalf("unexpected compact restyling text: got %q, want %q", compact, compactWant)
 	}
@@ -124,5 +124,13 @@ func TestFormatCompactYearRangeUsesPresentDayMarker(t *testing.T) {
 
 	if got, want := formatCompactYearRange(2021, nil), "(2021-н.в. г.)"; got != want {
 		t.Fatalf("unexpected open year range: got %q, want %q", got, want)
+	}
+}
+
+func TestExpandedProductionYearsUsesSingularForOneYear(t *testing.T) {
+	t.Parallel()
+
+	if got, want := expandedProductionYears(2020, intPtr(2020)), "(2020 год выпуска)"; got != want {
+		t.Fatalf("unexpected one-year text: got %q, want %q", got, want)
 	}
 }

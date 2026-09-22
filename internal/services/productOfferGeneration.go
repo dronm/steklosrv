@@ -18,6 +18,12 @@ type productOfferTemplateRevision struct {
 	snapshot        cardgen.TemplateSnapshot
 }
 
+type productOfferVehicleApplicability struct {
+	Compact    []string
+	Details    []string
+	VariantIDs []int
+}
+
 func generateProductOfferDraftsForBindingIDs(
 	ctx context.Context,
 	tx ds.Tx,
@@ -237,6 +243,7 @@ func loadProductOfferGenerationInput(
 			COALESCE(product.eurocode_glass_type_code, ''),
 			brand.code,
 			brand.name,
+			COALESCE(producer.marketplace_label, ''),
 			COALESCE(country.name, ''),
 			COALESCE(producer.description, brand.production_company, ''),
 			COALESCE(brand.brand_group_id, 0),
@@ -275,7 +282,7 @@ func loadProductOfferGenerationInput(
 		LEFT JOIN public.countries AS country
 			ON country.id = brand.country_id
 		LEFT JOIN LATERAL (
-			SELECT item.description
+			SELECT item.marketplace_label, item.description
 			FROM public.catalogue_items AS item
 			WHERE item.group_code = 'producer'
 				AND lower(btrim(item.item_code)) = lower(btrim(brand.code))
@@ -303,6 +310,7 @@ func loadProductOfferGenerationInput(
 		&input.EurocodeGlassTypeCode,
 		&input.Brand.Code,
 		&input.Brand.Name,
+		&input.Brand.DisplayName,
 		&input.Brand.CountryName,
 		&input.Brand.ProductionCompany,
 		&input.Brand.BrandGroupID,
@@ -362,7 +370,17 @@ func loadProductOfferGenerationInput(
 	if err != nil {
 		return input, err
 	}
-	input.VehicleApplicability, err = loadProductOfferVehicleApplicability(ctx, tx, offerID)
+	applicability, err := loadProductOfferVehicleApplicability(ctx, tx, offerID)
+	if err != nil {
+		return input, err
+	}
+	input.VehicleApplicability = applicability.Compact
+	input.VehicleApplicabilityDetails = applicability.Details
+	input.ApplicabilityAnnotations, err = loadProductOfferApplicabilityAnnotations(
+		ctx,
+		tx,
+		applicability.VariantIDs,
+	)
 	if err != nil {
 		return input, err
 	}
@@ -476,7 +494,8 @@ func loadProductOfferVehicleApplicability(
 	ctx context.Context,
 	tx ds.Tx,
 	offerID int,
-) ([]string, error) {
+) (productOfferVehicleApplicability, error) {
+	var result productOfferVehicleApplicability
 	rows, err := tx.Query(ctx, `
 		WITH RECURSIVE
 		full_scope_variants(variant_id) AS (
@@ -523,10 +542,17 @@ func loadProductOfferVehicleApplicability(
 				OR twin.variant_id_b = connected.variant_id
 		),
 		current_group AS (
-			SELECT binding.vehicle_group_id
+			SELECT
+				binding.vehicle_group_id,
+				current_vehicle_group.vehicle_model_id,
+				current_model.vehicle_brand_id
 			FROM public.product_offers AS offer
 			JOIN public.product_vehicle_groups AS binding
 				ON binding.id = offer.product_vehicle_group_id
+			JOIN public.vehicle_groups AS current_vehicle_group
+				ON current_vehicle_group.id = binding.vehicle_group_id
+			JOIN public.vehicle_models AS current_model
+				ON current_model.id = current_vehicle_group.vehicle_model_id
 			WHERE offer.id = $1
 		),
 		applicable_variants AS (
@@ -537,17 +563,22 @@ func loadProductOfferVehicleApplicability(
 					ELSE 1
 				END AS group_order,
 				CASE
-					WHEN variant.id IN (SELECT variant_id FROM seed_variants) THEN 0
+					WHEN vehicle_model.vehicle_brand_id = current_group.vehicle_brand_id THEN 0
 					ELSE 1
-				END AS seed_order
+				END AS brand_order,
+				CASE
+					WHEN vehicle_group.vehicle_model_id = current_group.vehicle_model_id THEN 0
+					ELSE 1
+				END AS model_order
 			FROM connected_variants AS connected
 			JOIN public.vehicle_group_variants AS variant
 				ON variant.id = connected.variant_id
 			JOIN public.vehicle_groups AS vehicle_group
 				ON vehicle_group.id = variant.vehicle_group_id
+			JOIN public.vehicle_models AS vehicle_model
+				ON vehicle_model.id = vehicle_group.vehicle_model_id
 			CROSS JOIN current_group
-			WHERE vehicle_group.is_active
-				AND variant.is_active
+			WHERE variant.is_active
 		),
 		region_counts AS (
 			SELECT
@@ -561,7 +592,6 @@ func loadProductOfferVehicleApplicability(
 			GROUP BY variant.vehicle_group_id, variant.restyling_num
 		)
 		SELECT
-			variant.group_order,
 			variant.id,
 			vehicle_group.id,
 			brand.name,
@@ -579,7 +609,13 @@ func loadProductOfferVehicleApplicability(
 			COALESCE(region_counts.non_world_region_count, 0),
 			variant.restyling_num,
 			body.id,
-			COALESCE(array_to_string(body.series_codes, chr(31)), '')
+			COALESCE(array_to_string(body.series_codes, chr(31)), ''),
+			COALESCE(array_to_string(body.index_codes, chr(31)), ''),
+			body.year_from,
+			body.year_to,
+			body.name,
+			body.body_type_code,
+			COALESCE(body_type.name, body_type_item.name)
 		FROM applicable_variants AS variant
 		JOIN public.vehicle_groups AS vehicle_group
 			ON vehicle_group.id = variant.vehicle_group_id
@@ -603,27 +639,39 @@ func loadProductOfferVehicleApplicability(
 				OR variant.id IN (SELECT variant_id FROM full_scope_variants)
 				OR body.id IN (SELECT body_id FROM selected_scope_bodies)
 			)
+		LEFT JOIN public.vehicle_body_types AS body_type
+			ON body_type.code = body.body_type_code
+		LEFT JOIN public.catalogue_items AS body_type_item
+			ON body_type_item.group_code = 'body_type'
+			AND body_type_item.item_code = body.body_type_code
 		ORDER BY
 			variant.group_order,
-			variant.seed_order,
+			variant.brand_order,
+			variant.model_order,
+			brand.name,
+			model.name,
 			vehicle_group.id,
+			CASE
+				WHEN variant.region_code IS NULL
+					OR upper(btrim(variant.region_code)) IN ('WD', 'WORLD', 'GLOBAL')
+					THEN 0
+				ELSE 1
+			END,
 			variant.restyling_num,
 			variant.year_from,
 			variant.id,
 			body.id NULLS LAST
 	`, offerID)
 	if err != nil {
-		return nil, fmt.Errorf("select product offer vehicle applicability: %w", err)
+		return result, fmt.Errorf("select product offer vehicle applicability: %w", err)
 	}
 	defer rows.Close()
 
 	sources := make(map[int]*vehicleGroupBodyAnalogueSource)
 	sourceOrder := make([]int, 0)
 	for rows.Next() {
-		var groupOrder int
 		var row vehicleGroupBodyAnalogueDBRow
 		if err := rows.Scan(
-			&groupOrder,
 			&row.SourceVariantID,
 			&row.SourceVehicleGroupID,
 			&row.BrandName,
@@ -642,8 +690,14 @@ func loadProductOfferVehicleApplicability(
 			&row.RestylingNum,
 			&row.BodyID,
 			&row.BodySeriesCodes,
+			&row.BodyIndexCodes,
+			&row.BodyYearFrom,
+			&row.BodyYearTo,
+			&row.BodyName,
+			&row.BodyTypeCode,
+			&row.BodyTypeName,
 		); err != nil {
-			return nil, fmt.Errorf("scan product offer vehicle applicability: %w", err)
+			return result, fmt.Errorf("scan product offer vehicle applicability: %w", err)
 		}
 
 		source, exists := sources[row.SourceVariantID]
@@ -652,15 +706,21 @@ func loadProductOfferVehicleApplicability(
 			sources[row.SourceVariantID] = source
 			sourceOrder = append(sourceOrder, row.SourceVariantID)
 		}
-		if row.BodyID != nil {
+		if row.BodyID != nil && row.BodyYearFrom != nil {
 			source.Bodies = append(source.Bodies, vehicleGroupBodyAnalogueBody{
-				ID:          *row.BodyID,
-				SeriesCodes: splitVehicleGroupBodyAnalogueCodes(row.BodySeriesCodes),
+				ID:           *row.BodyID,
+				SeriesCodes:  splitVehicleGroupBodyAnalogueCodes(row.BodySeriesCodes),
+				IndexCodes:   splitVehicleGroupBodyAnalogueCodes(row.BodyIndexCodes),
+				YearFrom:     *row.BodyYearFrom,
+				YearTo:       row.BodyYearTo,
+				Name:         stringValue(row.BodyName),
+				BodyTypeCode: stringValue(row.BodyTypeCode),
+				BodyTypeName: stringValue(row.BodyTypeName),
 			})
 		}
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate product offer vehicle applicability: %w", err)
+		return result, fmt.Errorf("iterate product offer vehicle applicability: %w", err)
 	}
 
 	orderedSources := make([]*vehicleGroupBodyAnalogueSource, 0, len(sourceOrder))
@@ -668,7 +728,97 @@ func loadProductOfferVehicleApplicability(
 		orderedSources = append(orderedSources, sources[sourceID])
 	}
 
-	return formatProductOfferVehicleApplicability(orderedSources), nil
+	return buildProductOfferVehicleApplicability(orderedSources), nil
+}
+
+func buildProductOfferVehicleApplicability(
+	sources []*vehicleGroupBodyAnalogueSource,
+) productOfferVehicleApplicability {
+	result := productOfferVehicleApplicability{
+		Compact: formatProductOfferVehicleApplicability(sources),
+		Details: formatProductOfferVehicleApplicabilityDetails(sources),
+	}
+	seenVariants := make(map[int]struct{}, len(sources))
+	for _, source := range sources {
+		if source == nil || source.ID <= 0 {
+			continue
+		}
+		if _, exists := seenVariants[source.ID]; exists {
+			continue
+		}
+		seenVariants[source.ID] = struct{}{}
+		result.VariantIDs = append(result.VariantIDs, source.ID)
+	}
+	return result
+}
+
+func formatProductOfferVehicleApplicabilityDetails(
+	sources []*vehicleGroupBodyAnalogueSource,
+) []string {
+	result := make([]string, 0)
+	for _, source := range sources {
+		if source == nil {
+			continue
+		}
+		for _, body := range source.Bodies {
+			result = append(result, formatVehicleGroupBodyAnalogueVehicle(source, body))
+		}
+	}
+	return uniqueTrimmedStrings(result)
+}
+
+func loadProductOfferApplicabilityAnnotations(
+	ctx context.Context,
+	tx ds.Tx,
+	variantIDs []int,
+) ([]cardgen.ApplicabilityAnnotation, error) {
+	if len(variantIDs) == 0 {
+		return nil, nil
+	}
+
+	rows, err := tx.Query(ctx, `
+		SELECT
+			annotation.column_code,
+			COALESCE(annotation.condition_text, ''),
+			COALESCE(annotation.differences_text, ''),
+			COALESCE(annotation.features_text, '')
+		FROM public.vehicle_group_variant_glass_summary_annotations AS annotation
+		JOIN public.vehicle_group_glass_summary_columns AS summary_column
+			ON summary_column.code = annotation.column_code
+		WHERE annotation.vehicle_group_variant_id = ANY($1::integer[])
+			AND (
+				NULLIF(btrim(annotation.condition_text), '') IS NOT NULL
+				OR NULLIF(btrim(annotation.differences_text), '') IS NOT NULL
+				OR NULLIF(btrim(annotation.features_text), '') IS NOT NULL
+			)
+		ORDER BY
+			array_position($1::integer[], annotation.vehicle_group_variant_id),
+			summary_column.sort_order,
+			annotation.column_code
+	`, variantIDs)
+	if err != nil {
+		return nil, fmt.Errorf("select product offer applicability annotations: %w", err)
+	}
+	defer rows.Close()
+
+	result := make([]cardgen.ApplicabilityAnnotation, 0)
+	for rows.Next() {
+		var annotation cardgen.ApplicabilityAnnotation
+		if err := rows.Scan(
+			&annotation.ColumnCode,
+			&annotation.Condition,
+			&annotation.Differences,
+			&annotation.Features,
+		); err != nil {
+			return nil, fmt.Errorf("scan product offer applicability annotation: %w", err)
+		}
+		result = append(result, annotation)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate product offer applicability annotations: %w", err)
+	}
+
+	return result, nil
 }
 
 type productOfferApplicabilityBaseKey struct {
@@ -786,7 +936,7 @@ func loadProductOfferOriginalNumbers(
 ) ([]cardgen.OriginalNumber, error) {
 	rows, err := tx.Query(ctx, `
 		SELECT
-			COALESCE(NULLIF(btrim(brand.name_rus), ''), brand.name),
+			brand.name,
 			number.article_num,
 			number.article_num_formatted,
 			number.is_primary,

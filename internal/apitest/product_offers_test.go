@@ -186,7 +186,10 @@ func TestProductOfferBindingPropagatesToAnalogueGroup(t *testing.T) {
 		http.StatusCreated,
 	)
 
-	requireProductOffer(t, c, productID, sourceGroup.ID)
+	sourceOffer := requireProductOffer(t, c, productID, sourceGroup.ID)
+	if got := IntFromJSON(t, sourceOffer, "product_id"); got != productID {
+		t.Fatalf("unexpected source offer pricing-group product: got %d, want %d", got, productID)
+	}
 	if offers := productOffers(t, c, productID, targetGroup.ID); len(offers) != 0 {
 		t.Fatalf("expected inactive analogue group to keep its binding without an offer, got %#v", offers)
 	}
@@ -196,6 +199,9 @@ func TestProductOfferBindingPropagatesToAnalogueGroup(t *testing.T) {
 	}, http.StatusOK)
 
 	targetOffer := requireProductOffer(t, c, productID, targetGroup.ID)
+	if got := IntFromJSON(t, targetOffer, "product_id"); got != productID {
+		t.Fatalf("unexpected analogue offer pricing-group product: got %d, want %d", got, productID)
+	}
 	wantSellerArticle := targetGroup.ArticleNum + "-" + TestID("PRODUCT_OFFER_ANALOGUE_PRODUCT_ARTICLE")
 	if got := StringFromJSON(t, targetOffer, "seller_article_num"); got != wantSellerArticle {
 		t.Fatalf("unexpected analogue seller article: got %q, want %q", got, wantSellerArticle)

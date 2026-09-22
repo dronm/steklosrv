@@ -44,6 +44,7 @@ func TestCardConfigurationInitialValues(t *testing.T) {
 		"technical_characteristics",
 		"catalogue_numbers",
 		"applicability",
+		"options",
 	}
 	for _, code := range activeBlockCodes {
 		row, ok := blockByCode[code]
@@ -59,7 +60,6 @@ func TestCardConfigurationInitialValues(t *testing.T) {
 		"marketplace_title_avito",
 		"marketplace_title_drom",
 		"marketplace_title_ozon",
-		"options",
 		"package_contents",
 		"payment",
 		"delivery",
@@ -96,6 +96,25 @@ func TestCardConfigurationInitialValues(t *testing.T) {
 		if _, ok := baseLineByCode[code]; !ok {
 			t.Fatalf("initial base-description line %q was not returned", code)
 		}
+	}
+	requireCardLineParamString(
+		t,
+		baseLineByCode["characteristics_match_photos"],
+		"separator_before",
+		"\n",
+	)
+	requireCardLineParamString(
+		t,
+		baseLineByCode["athermal_agc_explanation"],
+		"separator_before",
+		"\n",
+	)
+	separatorCondition, ok := cardLineParams(
+		t,
+		baseLineByCode["athermal_agc_explanation"],
+	)["separator_before_condition"].(map[string]any)
+	if !ok || separatorCondition["value"] != "acoustic" {
+		t.Fatalf("AGC dethermal explanation has invalid separator condition: %#v", separatorCondition)
 	}
 
 	technicalBlockID := IntFromJSON(t, blockByCode["technical_characteristics"], "id")
@@ -143,6 +162,65 @@ func TestCardConfigurationInitialValues(t *testing.T) {
 		}
 	}
 
+	applicabilityBlockID := IntFromJSON(t, blockByCode["applicability"], "id")
+	applicabilityLines := seededCardConfigurationRows(t, c, "/api/card-block-lines", map[string]any{
+		"card_block_id": map[string]any{"o": "e", "v": applicabilityBlockID},
+	})
+	if len(applicabilityLines) != 7 {
+		t.Fatalf("expected 7 populated applicability lines, got %d", len(applicabilityLines))
+	}
+	applicabilityLineByCode := seededCardConfigurationRowsByCode(applicabilityLines)
+	for _, code := range []string{
+		"applicability_heading",
+		"applicability_intro",
+		"applicability_vehicles",
+		"applicability_note_heading",
+		"applicability_steering",
+		"applicability_annotations",
+		"applicability_calibration",
+	} {
+		if _, ok := applicabilityLineByCode[code]; !ok {
+			t.Fatalf("initial applicability line %q was not returned", code)
+		}
+	}
+	if _, ok := applicabilityLineByCode["applicability_oem_narrative"]; ok {
+		t.Fatal("red/deferred applicability line N+2 must not be seeded")
+	}
+
+	optionsBlockID := IntFromJSON(t, blockByCode["options"], "id")
+	optionLines := seededCardConfigurationRows(t, c, "/api/card-block-lines", map[string]any{
+		"card_block_id": map[string]any{"o": "e", "v": optionsBlockID},
+	})
+	if len(optionLines) != 19 {
+		t.Fatalf("expected 19 populated option lines, got %d", len(optionLines))
+	}
+	optionLineByCode := seededCardConfigurationRowsByCode(optionLines)
+	for _, code := range []string{
+		"options_heading",
+		"option_light_sensor",
+		"option_rain_sensor",
+		"option_humidity_sensor",
+		"option_era_glonass",
+		"option_adas_camera",
+		"option_camera_heat",
+		"option_wiper_heat",
+		"option_full_heat_wire",
+		"option_full_heat_film",
+		"option_antenna",
+		"option_solar_control",
+		"option_athermal",
+		"option_acoustic",
+		"option_hud",
+		"option_sun_strip",
+		"option_left_hand_drive",
+		"option_right_hand_drive",
+		"option_vin_window",
+	} {
+		if _, ok := optionLineByCode[code]; !ok {
+			t.Fatalf("initial option line %q was not returned", code)
+		}
+	}
+
 	for _, tc := range templateCases {
 		templateID := IntFromJSON(t, templateByCode[tc.code], "id")
 		mappings := seededCardConfigurationRows(t, c, "/api/card-template-blocks", map[string]any{
@@ -165,6 +243,71 @@ func TestCardConfigurationInitialValues(t *testing.T) {
 		if !baseFound {
 			t.Fatalf("card template %q: base-description mapping was not returned", tc.code)
 		}
+	}
+
+	parameterValues := fetchCollectionRows(t, c, "/api/glass-feature-parameter-values", 500)
+	expectedLookupValues := map[string]string{
+		"sensor_shape.unknown":      "???",
+		"option_mount_type.none":    "-",
+		"option_mount_type.unknown": "???",
+		"moulding_type.unknown":     "???",
+		"camera_shape.unknown":      "???",
+	}
+	for _, rawRow := range parameterValues {
+		row, ok := rawRow.(map[string]any)
+		if !ok {
+			continue
+		}
+		parameterCode, _ := row["parameter_code"].(string)
+		code, _ := row["code"].(string)
+		key := parameterCode + "." + code
+		if shortName, expected := expectedLookupValues[key]; expected && row["name_short"] == shortName {
+			delete(expectedLookupValues, key)
+		}
+	}
+	if len(expectedLookupValues) != 0 {
+		t.Fatalf("workbook lookup values were not seeded: %#v", expectedLookupValues)
+	}
+
+	producerLabels := map[string]string{
+		"Pilkington": "Pilkington (Англия)",
+		"Asahimas":   "Asahimas (Япония)",
+		"FYG":        "Fuyao (Китай)",
+	}
+	for code, want := range producerLabels {
+		row := c.DoJSON(
+			t,
+			http.MethodGet,
+			"/api/catalogue-items/producer/"+url.PathEscape(code),
+			nil,
+			http.StatusOK,
+		)
+		if got := StringFromJSON(t, row, "marketplace_label"); got != want {
+			t.Fatalf("producer %q marketplace_label = %q, want %q", code, got, want)
+		}
+	}
+}
+
+func cardLineParams(t *testing.T, row map[string]any) map[string]any {
+	t.Helper()
+
+	params, ok := row["params"].(map[string]any)
+	if !ok {
+		t.Fatalf("card line has invalid params: %#v", row["params"])
+	}
+	return params
+}
+
+func requireCardLineParamString(
+	t *testing.T,
+	row map[string]any,
+	key string,
+	want string,
+) {
+	t.Helper()
+
+	if got := cardLineParams(t, row)[key]; got != want {
+		t.Fatalf("card line param %q = %#v, want %q", key, got, want)
 	}
 }
 

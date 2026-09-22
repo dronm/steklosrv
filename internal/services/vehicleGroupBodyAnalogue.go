@@ -466,10 +466,14 @@ func slashCodeScore(value string) int {
 }
 
 func compactRestylingText(restylingNum int) string {
-	if restylingNum <= 0 {
+	switch restylingNum {
+	case 0:
 		return ""
+	case 1:
+		return "рестайлинг"
+	default:
+		return fmt.Sprintf("рестайлинг %d", restylingNum)
 	}
-	return fmt.Sprintf("рестайлинг %d", restylingNum)
 }
 
 func expandedRestylingText(restylingNum int) string {
@@ -618,7 +622,7 @@ func expandedProductionYears(yearFrom int, yearTo *int) string {
 	if yearTo == nil {
 		return fmt.Sprintf("(с %d года выпуска)", yearFrom)
 	}
-	if *yearTo < yearFrom {
+	if *yearTo <= yearFrom {
 		return fmt.Sprintf("(%d год выпуска)", yearFrom)
 	}
 

@@ -1,3 +1,19 @@
+// Package cardgen generates marketplace product-card titles and descriptions
+// from versioned templates, reusable text blocks, and product/vehicle offer
+// data.
+//
+// The rendering process is:
+//
+//  1. NewEngine creates an engine and registers the built-in Go renderers.
+//  2. Render validates that the template is active and applicable to the
+//     product kind, then orders its blocks.
+//  3. Each active block orders and filters its lines by condition, priority,
+//     and selection group.
+//  4. Each selected line either uses its static text_template, calls a
+//     registered renderer_code, or combines both through the {{ value }}
+//     placeholder.
+//  5. Render joins the resulting lines into blocks and routes every block to
+//     the title or description output field.
 package cardgen
 
 import (
@@ -7,27 +23,37 @@ import (
 	"strings"
 )
 
+// Renderer builds the dynamic text for one snapshot line from product and
+// vehicle offer data.
 type Renderer func(Input, SnapshotLine) (string, error)
 
+// Engine resolves renderer codes and renders a complete template snapshot.
 type Engine struct {
 	renderers map[string]Renderer
 }
 
+// renderedLine keeps the source line together with its rendered text while a
+// block is being assembled.
 type renderedLine struct {
 	line SnapshotLine
 	text string
 }
 
+// NewEngine returns an engine with all built-in renderers registered.
 func NewEngine() *Engine {
 	engine := &Engine{renderers: make(map[string]Renderer)}
 	registerDefaultRenderers(engine)
 	return engine
 }
 
+// Register associates a renderer code from card_block_lines with its Go
+// implementation. Register can also replace a built-in renderer.
 func (engine *Engine) Register(code string, renderer Renderer) {
 	engine.renderers[code] = renderer
 }
 
+// Render validates and renders a template snapshot into marketplace title and
+// description fields.
 func (engine *Engine) Render(snapshot TemplateSnapshot, input Input) (Output, error) {
 	if !snapshot.Template.IsActive {
 		return Output{}, fmt.Errorf("card template %q is inactive", snapshot.Template.Code)
@@ -84,6 +110,8 @@ func (engine *Engine) Render(snapshot TemplateSnapshot, input Input) (Output, er
 	}, nil
 }
 
+// renderBlock renders the active matching lines of one block in deterministic
+// order and joins them with line breaks.
 func (engine *Engine) renderBlock(block SnapshotBlock, input Input) (string, error) {
 	lines := append([]SnapshotLine(nil), block.Lines...)
 	sort.SliceStable(lines, func(left int, right int) bool {
@@ -121,7 +149,13 @@ func (engine *Engine) renderBlock(block SnapshotBlock, input Input) (string, err
 			selectedGroups[strings.TrimSpace(*line.SelectionGroup)] = struct{}{}
 		}
 		if separator := stringParam(line.Params, "separator_before"); separator != "" {
-			text = separator + text
+			separatorCondition, hasSeparatorCondition := conditionParam(
+				line.Params,
+				"separator_before_condition",
+			)
+			if !hasSeparatorCondition || conditionMatches(separatorCondition, input) {
+				text = separator + text
+			}
 		}
 		rendered = append(rendered, renderedLine{line: line, text: text})
 	}
@@ -134,6 +168,8 @@ func (engine *Engine) renderBlock(block SnapshotBlock, input Input) (string, err
 	return strings.Join(parts, "\n"), nil
 }
 
+// renderLine resolves the optional Go renderer and combines its result with
+// the line's static text template.
 func (engine *Engine) renderLine(line SnapshotLine, input Input) (string, error) {
 	value := ""
 	if line.RendererCode != nil {
@@ -163,6 +199,8 @@ func (engine *Engine) renderLine(line SnapshotLine, input Input) (string, error)
 	return value, nil
 }
 
+// conditionMatches evaluates an empty, all, any, or single line condition
+// against the rendering input.
 func conditionMatches(condition map[string]any, input Input) bool {
 	if len(condition) == 0 {
 		return true
@@ -189,6 +227,7 @@ func conditionMatches(condition map[string]any, input Input) bool {
 	return atomicConditionMatches(condition, input)
 }
 
+// atomicConditionMatches evaluates one field/operator/value condition.
 func atomicConditionMatches(condition map[string]any, input Input) bool {
 	field, _ := condition["field"].(string)
 	operator, _ := condition["op"].(string)
@@ -234,6 +273,8 @@ func atomicConditionMatches(condition map[string]any, input Input) bool {
 	return false
 }
 
+// conditionFieldValue maps a condition field name stored in JSON to its value
+// in Input.
 func conditionFieldValue(field string, input Input) (any, bool) {
 	switch field {
 	case "product.glass_property":
@@ -248,11 +289,15 @@ func conditionFieldValue(field string, input Input) (any, bool) {
 		return input.IsActive, true
 	case "product.product_kind_id":
 		return input.ProductKindID, true
+	case "product.vehicle_steering_position_code":
+		return input.SteeringPositionCode, true
 	default:
 		return nil, false
 	}
 }
 
+// valuesEqual compares condition values using JSON representation first and a
+// formatted textual representation as a fallback.
 func valuesEqual(left any, right any) bool {
 	leftJSON, leftErr := json.Marshal(left)
 	rightJSON, rightErr := json.Marshal(right)
@@ -263,7 +308,14 @@ func valuesEqual(left any, right any) bool {
 	return fmt.Sprint(left) == fmt.Sprint(right)
 }
 
+// stringParam returns a string parameter from a snapshot line parameter map.
 func stringParam(params map[string]any, key string) string {
 	value, _ := params[key].(string)
 	return value
+}
+
+// conditionParam reads an optional nested line condition from renderer params.
+func conditionParam(params map[string]any, key string) (map[string]any, bool) {
+	value, ok := params[key].(map[string]any)
+	return value, ok
 }

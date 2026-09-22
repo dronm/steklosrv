@@ -5,6 +5,8 @@ import (
 	"testing"
 )
 
+// TestRenderWindscreenBaseDescription verifies the principal windscreen
+// description renderers as one assembled block.
 func TestRenderWindscreenBaseDescription(t *testing.T) {
 	engine := NewEngine()
 	baseBlock := SnapshotBlock{
@@ -66,6 +68,8 @@ func TestRenderWindscreenBaseDescription(t *testing.T) {
 	}
 }
 
+// TestSelectionGroupUsesMostSpecificMatchingLine verifies that priority selects
+// the first matching line from a selection group.
 func TestSelectionGroupUsesMostSpecificMatchingLine(t *testing.T) {
 	engine := NewEngine()
 	group := "comfort"
@@ -113,6 +117,8 @@ func TestSelectionGroupUsesMostSpecificMatchingLine(t *testing.T) {
 	}
 }
 
+// TestBaseOptionsIncludesStandaloneLightSensor verifies standalone light-sensor
+// wording in the product introduction.
 func TestBaseOptionsIncludesStandaloneLightSensor(t *testing.T) {
 	t.Parallel()
 
@@ -122,6 +128,7 @@ func TestBaseOptionsIncludesStandaloneLightSensor(t *testing.T) {
 	}
 }
 
+// activeRendererLine builds an active renderer-backed snapshot line for tests.
 func activeRendererLine(id int, code string, renderer string, sortOrder int) SnapshotLine {
 	return SnapshotLine{
 		ID:           id,
@@ -135,6 +142,7 @@ func activeRendererLine(id int, code string, renderer string, sortOrder int) Sna
 	}
 }
 
+// allConditions builds an all-condition JSON value for tests.
 func allConditions(items ...map[string]any) map[string]any {
 	values := make([]any, 0, len(items))
 	for _, item := range items {
@@ -143,6 +151,7 @@ func allConditions(items ...map[string]any) map[string]any {
 	return map[string]any{"all": values}
 }
 
+// propertyCondition builds a glass-property contains condition for tests.
 func propertyCondition(value string) map[string]any {
 	return map[string]any{
 		"field": "product.glass_property",
@@ -151,6 +160,7 @@ func propertyCondition(value string) map[string]any {
 	}
 }
 
+// intPointer returns a pointer to an integer test value.
 func intPointer(value int) *int {
 	return &value
 }

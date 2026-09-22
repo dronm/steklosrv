@@ -8,7 +8,7 @@ The current implementation generates an Avito **draft**, not a published marketp
 
 - the result is stored in `product_offer_marketplace_drafts`;
 - `product_offer_marketplace_cards` is reserved for a later publication/approval step;
-- the Avito title block `marketplace_title_avito` is currently inactive because `texts.xlsx` does not define a title rule;
+- the Avito title block `marketplace_title_avito` is currently inactive because the updated `Тексты` sheet marks that section red/deferred;
 - consequently, the current Avito draft has an empty `title` and a generated `description`.
 
 The generation entry points are:
@@ -45,12 +45,13 @@ For a windshield, the selected templates normally include Avito and Drom. Ozon i
 | --- | --- |
 | Offer | Offer ID and seller article |
 | Product | Product ID, kind, article, Eurocode, glass type, size, weight, construction, mounting type, steering position, and active state |
-| Brand | Brand code/name, country, production company, and brand group |
+| Brand | Brand code/name, explicit workbook marketplace label, country, production company, and brand group |
 | Classification | Selected product classes and glass properties |
 | Features | Effective product features whose value is not explicitly `false` |
 | Parameters | Camera count/shape/calibration, sensor shape, connector type, moulding type, mounting type, and other feature parameters |
 | Appearance | Glass colour, sun-strip names, and glass-change description |
-| Applicability | Active vehicle models, bodies, regions, years, and analogue groups reached by the effective binding |
+| Applicability | Vehicle models, active individual bodies, regions, years, and analogue groups reached by the effective binding; inactive analogue groups remain visible in text even though they do not receive offers |
+| Applicability notes | Condition, distinguishing-feature, and equipment notes saved for the applicable vehicle-group variants |
 | Numbers | Primary OEM number, OEM cross-numbers, original spelling variants, Eurocode, product article, and manufacturer articles |
 
 Vehicle applicability is prepared before rendering. Duplicate entries are merged, compatible year ranges are combined per restyling phase, non-world regions remain separate, and the current vehicle group is ordered before analogue groups.
@@ -66,7 +67,8 @@ Vehicle applicability is prepared before rendering. Duplicate entries are merged
 | 200 | `technical_characteristics` | `description` | Active | two newlines |
 | 300 | `catalogue_numbers` | `description` | Active | two newlines |
 | 400 | `applicability` | `description` | Active | two newlines |
-| 500–1300 | Options, package, payment, delivery, warranty, ARG, original glass, advertisement, and schedule blocks | `description` | Inactive | two newlines |
+| 500 | `options` | `description` | Active | two newlines |
+| 600–1300 | Package, payment, delivery, warranty, ARG, original glass, advertisement, and schedule blocks | `description` | Inactive | two newlines |
 
 Inside each active block, lines are sorted by `sort_order`, then `priority`, then ID. Every non-empty rendered line is joined to the next one with one newline.
 
@@ -78,6 +80,8 @@ A line is skipped when:
 - its renderer returns an empty string.
 
 Conditions support `all`, `any`, and the atomic operators `eq`, `in`, and `contains`. A missing renderer is an error; it does not silently omit the line.
+
+A line can also define `params.separator_before`. Migration `000143` uses a one-newline line separator before `characteristics_match_photos`, `fittings_heading`, and `certification_heading`; combined with the normal line join, this preserves the blank numbered rows shown in the workbook. `params.separator_before_condition` can make that extra separator conditional. The dethermal brand explanation uses it to preserve workbook line 10 only for acoustic + solar-control glass.
 
 ## 4. Base-description lines
 
@@ -117,6 +121,7 @@ The explanation lines share the `athermal_brand_explanation` selection group, an
 For example, an AGC glass with both `acoustic` and `solar_control` receives:
 
 - the four acoustic-information lines;
+- the workbook's conditional blank line;
 - the AGC solar-control explanation; and
 - the combined AGC acoustic + solar-control benefit.
 
@@ -139,14 +144,14 @@ The `technical_characteristics` block starts after a blank line. Its non-empty r
 | 1000 | `silkscreen` | Emits the perimeter-silkscreen line only for bonded glass. |
 | 1100 | `sun_strip` | Emits `sun_strip.marketplace_name`, normalised as a list row beginning with `- `. Omitted when the marketplace name is empty. |
 | 1200 | `sensor_window` | Describes the rain/light sensor window, separation, or sensor-window shape. Omitted when neither the rain nor light sensor feature is selected. |
-| 1300 | `camera_window` | Describes assistant-camera count, calibration family, and window shape. Omitted without `adas_camera`. |
-| 1400 | `humidity_sensor` | Describes a window, place, or installed fogging/humidity sensor. Omitted without `humidity_sensor`. |
-| 1500 | `option_mount` | Describes the configured mirror/sensor/camera mounting combination and optional camera heating. If the mount code is unknown, it can emit `без крепежа`; it is omitted only when the mount code is unknown and all related features are absent. |
+| 1300 | `camera_window` | Describes assistant-camera count, calibration family, and window shape. A missing count represents the workbook's `???` value and uses generic `камеру`; known counts remain positive integers. Omitted without `adas_camera`. |
+| 1400 | `humidity_sensor` | Describes a window, place, or explicitly installed fogging/humidity sensor. Omitted without `humidity_sensor` or without a recognized mounting value. |
+| 1500 | `option_mount` | Describes the configured mirror/sensor/camera mounting combination and optional camera heating. Explicit `none` and `unknown` values emit `без крепежа`; a missing or unrecognized mount value is omitted. |
 | 1600 | `mounting_accessories` | Emits universal bracket, additional mount, or their combined form. Omitted when both features are absent. |
 | 1700 | `heating` | Combines wiper heating, full wire heating, full film heating, and original connectors. Omitted when none apply. |
 | 1800 | `antennas` | Combines ERA-GLONASS, radio, GPS, and TV antenna information. Omitted when none apply. |
 | 1900 | `vin_window` | Emits `окно под VIN-код;` only when `vin_window` is selected. |
-| 2000 | `encapsulation` | Describes the configured moulding type, falling back to a moulding around the perimeter. Omitted without `encapsulation`. |
+| 2000 | `encapsulation` | Describes the configured moulding type. Explicit `unknown` emits the workbook's generic `оригинальные молдинги` phrase; a missing/unrecognized value is omitted, as is a product without `encapsulation`. |
 | 2100 | `glass_change` | Emits the selected glass-change description and adds terminal punctuation when necessary. Omitted when empty. |
 | 2300 | `certification_heading` | Always emits `Сертификация:`. |
 | 2400 | `certification_marking` | Always describes safety-glass type, construction, and brand marking. OEM/ARG product classes change the prefix to `Стекло безопасное`. |
@@ -166,17 +171,61 @@ After another blank line, the `catalogue_numbers` block emits:
 | 400 | `oem_number_variants` | Emits unique raw spellings of all original numbers, including the primary number, separated by ` / `. Omitted when none exist. |
 | 500 | `manufacturer_articles` | Emits Eurocode, the product article, and manufacturer articles separated by ` / `. Manufacturer articles are ordered AGC, FYG, Pilkington, Sekurit, Glavista, then other brands. Duplicate values are removed case-insensitively. |
 
-## 7. Final applicability block
+## 7. Detailed applicability block
 
-After another blank line, the current `applicability` block emits only:
+Migration `000143_texts_workbook_applicability_options` completes the black-text rules in the workbook's `Применяемость` section. After another blank line, the block emits these lines in order:
 
-```text
-Применяемость:
-```
+| Order | Line code | Generated text and omission rule |
+| ---: | --- | --- |
+| 100 | `applicability_heading` | Always emits `Применяемость:`. |
+| 200 | `applicability_intro` | Introduces the expanded list with the glass type, optional `оригинального` qualifier for OEM/ARG products, and brand display name. |
+| 300 | `applicability_vehicles` | Emits one semicolon-terminated line per applicable body. Each line can include Latin/Russian vehicle names, generation, restyling, production years, market, body codes/indexes, and body type. Empty and duplicate lines are removed. |
+| 400 | `applicability_note_heading` | Always emits `Примечание:`. |
+| 600 | `applicability_steering` | Emits a left- or right-hand-drive restriction when the product steering-position code is known. |
+| 700 | `applicability_annotations` | Emits each annotation belonging to an applicable subgroup. A condition receives the prefix `подходит только`; an existing `подходит ...` prefix is normalized accordingly. Differences are enclosed in parentheses and equipment/features follow a dash. An annotation without a condition is omitted. Column codes are provenance and ordering metadata, not positive-value filters, so valid `без ...` distinctions are preserved. |
+| 800 | `applicability_calibration` | Emits an `Важно:` camera-calibration warning from the selected calibration code, or from its configured description when the code has no built-in mapping. Omitted when neither is available. |
 
-There are currently no detail lines below this final heading. The actual vehicle list is already rendered earlier by `base_description.vehicle_applicability`. This is the literal current configuration from `texts.xlsx`, not an inferred or invented rule.
+The compact vehicle list in `base_description.vehicle_applicability` remains in the earlier section. The detailed block deliberately uses body-level rows rather than repeating that compact merged representation.
 
-## 8. Resulting Avito draft shape
+There is no order-500 line. The workbook's intervening OTK/OEM narrative depends on red cells `E195`, `G195`, `E197`, and `G197`, so migration `000143` does not configure it.
+
+## 8. Options block
+
+The `options` block is now active. It always starts with the workbook heading, even when the product has none of the optional feature/property rows below it.
+
+| Order | Line code | Included when |
+| ---: | --- | --- |
+| 100 | `options_heading` | Always; emits the factory-options introduction. |
+| 200 | `option_light_sensor` | `rain_sensor` or `light_sensor` is enabled. |
+| 300 | `option_rain_sensor` | `rain_sensor` is enabled. |
+| 400 | `option_humidity_sensor` | `humidity_sensor` is enabled. |
+| 500 | `option_era_glonass` | `era_glonass_antenna` is enabled. |
+| 600 | `option_adas_camera` | `adas_camera` is enabled. |
+| 700 | `option_camera_heat` | `camera_heat` is enabled. |
+| 800 | `option_wiper_heat` | `wiper_heat` is enabled. |
+| 900 | `option_full_heat_wire` | `full_heat_wire` is enabled. |
+| 1000 | `option_full_heat_film` | `full_heat_film` is enabled. |
+| 1100 | `option_antenna` | Any of `antenna`, `gps_antenna`, or `tv_antenna` is enabled. |
+| 1200 | `option_solar_control` | Glass property `solar_control` is selected. |
+| 1300 | `option_athermal` | Glass property `athermal` is selected. |
+| 1400 | `option_acoustic` | Glass property `acoustic` is selected. |
+| 1500 | `option_hud` | Glass property `hud` is selected. |
+| 1600 | `option_sun_strip` | A sun-strip catalogue name or marketplace name is assigned. |
+| 1700 | `option_left_hand_drive` | Steering-position code is `L` or `LHD`. |
+| 1800 | `option_right_hand_drive` | Steering-position code is `R` or `RHD`. |
+| 1900 | `option_vin_window` | `vin_window` is enabled. |
+
+Most option rows are static workbook paragraphs selected through template conditions. `option_sun_strip` uses a renderer because its presence comes from catalogue data rather than a feature flag.
+
+Migration `000143` also adds the workbook's explicit `unknown`/no-mount catalogue values for sensor shape, option mounting, moulding type, and camera shape. This makes the corresponding `???` and `-` branches selectable instead of leaving them as unreachable renderer fallbacks. Camera count remains an integer; an absent value now represents its `???` branch, so it is no longer a required ADAS parameter.
+
+### Workbook color boundary
+
+Migration `000143` adds only populated black-text rules. Red/deferred Avito and Drom titles, the applicability OTK/OEM narrative, package contents, payment, delivery, and warranty/quality are not added. The black ARG, original-glass, advertisement, and work-schedule headings have no accompanying content rules, so their placeholder blocks also remain inactive.
+
+There is one retained legacy discrepancy: migration `000142` had already activated the base-description and technical sun-strip fragments that are red in the updated workbook. Migration `000143` leaves that existing behavior unchanged. This is separate from the black options-section sun-strip paragraph at rows 272–275, which `000143` does implement.
+
+## 9. Resulting Avito draft shape
 
 The current output has the following structure. Bracketed rows are optional:
 
@@ -226,11 +275,36 @@ description:
 [Eurocode and manufacturer articles]
 
 Применяемость:
+<applicability introduction>
+[one line per applicable body]
+Примечание:
+[steering restriction]
+[subgroup condition/difference/feature notes]
+[camera-calibration warning]
+
+Стекло предназначено для комплектаций автомобилей, оборудованных с завода следующими опциями:
+[light sensor]
+[rain sensor]
+[humidity sensor]
+[ERA-GLONASS]
+[assistant camera]
+[camera heating]
+[wiper heating]
+[full wire heating]
+[full film heating]
+[interior antenna]
+[solar-control glazing]
+[athermal glazing]
+[acoustic package]
+[head-up display]
+[sun strip]
+[left- or right-hand-drive restriction]
+[VIN window]
 ```
 
 This is a shape example rather than a concrete product card: rows in square brackets appear only when their data and conditions match.
 
-## 9. Store the generated revision
+## 10. Store the generated revision
 
 After rendering, generation upserts one row in `product_offer_marketplace_drafts` using this key:
 
@@ -249,7 +323,7 @@ Previous revisions are retained with `is_current = false`. Editing a template or
 
 If rendering or persistence fails inside distribution, the surrounding transaction is rolled back. The application does not retain a partially generated set of bindings, offers, or marketplace drafts.
 
-## 10. Source files
+## 11. Source files
 
 | Responsibility | File |
 | --- | --- |
@@ -258,6 +332,7 @@ If rendering or persistence fails inside distribution, the surrounding transacti
 | Template/block/line ordering and condition evaluation | `internal/cardgen/render.go` |
 | Dynamic Russian line renderers | `internal/cardgen/renderers.go` |
 | Renderer input and immutable snapshot types | `internal/cardgen/types.go` |
+| Black-text applicability/options activation | `migrations/000143_texts_workbook_applicability_options.up.sql` |
 | Initial templates and base marketing rules | `migrations/000140_card_configuration_seed.up.sql` |
 | Immutable template revisions and draft tables | `migrations/000141_product_offer_generation.up.sql` |
 | Updated `texts.xlsx` technical/catalogue rules | `migrations/000142_texts_workbook_rules.up.sql` |

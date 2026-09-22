@@ -74,8 +74,8 @@ func TestFormatProductOfferVehicleApplicabilityMergesYearsAndCodes(t *testing.T)
 
 	got := formatProductOfferVehicleApplicability(sources)
 	want := []string{
-		"Toyota Camry (XV70/71/75) VIII рестайлинг 1 (2020-2024 г.)",
-		"Daihatsu Altis (XV70/75) V рестайлинг 1 (2021-2023 г.)",
+		"Toyota Camry (XV70/71/75) VIII рестайлинг (2020-2024 г.)",
+		"Daihatsu Altis (XV70/75) V рестайлинг (2021-2023 г.)",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("unexpected applicability:\n got: %#v\nwant: %#v", got, want)
@@ -110,5 +110,51 @@ func TestFormatProductOfferVehicleApplicabilityMergesWorldPerRegion(t *testing.T
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("unexpected regional applicability:\n got: %#v\nwant: %#v", got, want)
+	}
+}
+
+func TestBuildProductOfferVehicleApplicabilityIncludesExpandedBodiesAndVariantIDs(t *testing.T) {
+	t.Parallel()
+
+	sources := []*vehicleGroupBodyAnalogueSource{
+		{
+			ID:             41,
+			VehicleGroupID: 10,
+			BrandName:      "Toyota",
+			BrandNameRus:   "Тойота",
+			ModelName:      "Camry",
+			ModelNameRus:   "Камри",
+			GenerationNum:  intPtr(8),
+			GenerationCode: "XV70",
+			YearFrom:       2017,
+			YearTo:         intPtr(2021),
+			RegionCode:     "WD",
+			RestylingNum:   0,
+			Bodies: []vehicleGroupBodyAnalogueBody{
+				{
+					ID:           101,
+					SeriesCodes:  []string{"XV70"},
+					IndexCodes:   []string{"ASV70", "GSV70"},
+					YearFrom:     2020,
+					YearTo:       intPtr(2020),
+					BodyTypeCode: "4D Sed",
+					BodyTypeName: "(четырёхдверный седан) 4D Sed / Sedan",
+				},
+			},
+		},
+	}
+
+	got := buildProductOfferVehicleApplicability(sources)
+	if !reflect.DeepEqual(got.VariantIDs, []int{41}) {
+		t.Fatalf("variant IDs = %#v, want [41]", got.VariantIDs)
+	}
+	wantDetails := []string{
+		"Toyota Camry / Тойота Камри 8 поколение (2020 год выпуска) в кузове XV70 (ASV70, GSV70) 4D Sed / Sedan (четырёхдверный седан)",
+	}
+	if !reflect.DeepEqual(got.Details, wantDetails) {
+		t.Fatalf("expanded applicability = %#v, want %#v", got.Details, wantDetails)
+	}
+	if len(got.Compact) != 1 || got.Compact[0] == "" {
+		t.Fatalf("compact applicability = %#v, want one non-empty row", got.Compact)
 	}
 }

@@ -1,10 +1,13 @@
 package cardgen
 
+// TemplateSnapshot is an immutable template revision used for rendering.
 type TemplateSnapshot struct {
 	Template SnapshotTemplate `json:"template"`
 	Blocks   []SnapshotBlock  `json:"blocks"`
 }
 
+// SnapshotTemplate contains the template-level configuration captured in a
+// revision.
 type SnapshotTemplate struct {
 	ID              int     `json:"id"`
 	Code            string  `json:"code"`
@@ -15,6 +18,8 @@ type SnapshotTemplate struct {
 	IsActive        bool    `json:"is_active"`
 }
 
+// SnapshotBlock describes one ordered title or description block in a
+// template revision.
 type SnapshotBlock struct {
 	ID              int            `json:"id"`
 	Code            string         `json:"code"`
@@ -25,6 +30,8 @@ type SnapshotBlock struct {
 	Lines           []SnapshotLine `json:"lines"`
 }
 
+// SnapshotLine describes one conditional static or dynamically rendered line
+// inside a block.
 type SnapshotLine struct {
 	ID             int            `json:"id"`
 	Code           string         `json:"code"`
@@ -38,46 +45,53 @@ type SnapshotLine struct {
 	IsActive       bool           `json:"is_active"`
 }
 
+// Input contains all normalized product, vehicle, feature, parameter, and
+// article data available to renderers.
 type Input struct {
-	ProductOfferID          int
-	ProductID               int
-	ProductKindID           int
-	SellerArticleNum        string
-	ProductArticleNum       string
-	Eurocode                string
-	EurocodeGlassTypeCode   string
-	Brand                    Brand
-	ProductClassCodes       []string
-	Features                map[string]bool
-	Properties              map[string]bool
-	Parameters              map[string]Parameter
-	GlassManufacturingCode  string
-	GlassManufacturingName  string
-	GlassMountCode          string
-	GlassMountName          string
-	Width                   *float64
-	Height                  *float64
-	Weight                  *float64
-	SteeringPositionCode    string
-	GlassColorCode          string
-	GlassColorName          string
-	SunStripColorName       string
-	SunStripMarketplaceName string
-	GlassChangeName         string
-	VehicleApplicability    []string
-	OriginalNumbers         []OriginalNumber
-	BrandArticles           []BrandArticle
-	IsActive                bool
+	ProductOfferID              int
+	ProductID                   int
+	ProductKindID               int
+	SellerArticleNum            string
+	ProductArticleNum           string
+	Eurocode                    string
+	EurocodeGlassTypeCode       string
+	Brand                       Brand
+	ProductClassCodes           []string
+	Features                    map[string]bool
+	Properties                  map[string]bool
+	Parameters                  map[string]Parameter
+	GlassManufacturingCode      string
+	GlassManufacturingName      string
+	GlassMountCode              string
+	GlassMountName              string
+	Width                       *float64
+	Height                      *float64
+	Weight                      *float64
+	SteeringPositionCode        string
+	GlassColorCode              string
+	GlassColorName              string
+	SunStripColorName           string
+	SunStripMarketplaceName     string
+	GlassChangeName             string
+	VehicleApplicability        []string
+	VehicleApplicabilityDetails []string
+	ApplicabilityAnnotations    []ApplicabilityAnnotation
+	OriginalNumbers             []OriginalNumber
+	BrandArticles               []BrandArticle
+	IsActive                    bool
 }
 
+// Brand contains product-brand data used in generated marketplace text.
 type Brand struct {
 	Code              string
 	Name              string
+	DisplayName       string
 	CountryName       string
 	ProductionCompany string
 	BrandGroupID      int
 }
 
+// Parameter contains the normalized values of one product feature parameter.
 type Parameter struct {
 	Codes        []string
 	ShortNames   []string
@@ -88,6 +102,17 @@ type Parameter struct {
 	Text         *string
 }
 
+// ApplicabilityAnnotation contains one subgroup-specific fitment note from
+// the vehicle-glass summary editor.
+type ApplicabilityAnnotation struct {
+	ColumnCode  string
+	Condition   string
+	Differences string
+	Features    string
+}
+
+// OriginalNumber contains one vehicle manufacturer number and its marketplace
+// formatting metadata.
 type OriginalNumber struct {
 	VehicleBrandName string
 	ArticleNum       string
@@ -96,24 +121,29 @@ type OriginalNumber struct {
 	SortOrder        int
 }
 
+// BrandArticle contains one glass manufacturer code and article number.
 type BrandArticle struct {
 	BrandCode string
 	Article   string
 }
 
+// Output is the completed marketplace title and description.
 type Output struct {
 	Title       string
 	Description string
 }
 
+// HasFeature reports whether a normalized product feature is enabled.
 func (input Input) HasFeature(code string) bool {
 	return input.Features[code]
 }
 
+// HasProperty reports whether a normalized glass property is enabled.
 func (input Input) HasProperty(code string) bool {
 	return input.Properties[code]
 }
 
+// HasProductClass reports whether the product belongs to the supplied class.
 func (input Input) HasProductClass(code string) bool {
 	for _, current := range input.ProductClassCodes {
 		if current == code {
@@ -124,6 +154,8 @@ func (input Input) HasProductClass(code string) bool {
 	return false
 }
 
+// Parameter returns a normalized parameter by code. A missing parameter
+// produces the zero value.
 func (input Input) Parameter(code string) Parameter {
 	return input.Parameters[code]
 }

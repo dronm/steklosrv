@@ -12,7 +12,8 @@ Marketplace generation is split between:
 - `internal/services/productOfferGeneration.go` — loads product and vehicle data, selects a template revision, renders, and stores drafts;
 - `internal/cardgen/render.go` — template execution, conditions, block order, and selection groups;
 - `internal/cardgen/renderers.go` — the dynamic Russian text rules;
-- `migrations/000142_texts_workbook_rules.up.sql` — the current `texts.xlsx` rule configuration.
+- `migrations/000142_texts_workbook_rules.up.sql` — the base, technical, and catalogue rule configuration;
+- `migrations/000143_texts_workbook_applicability_options.up.sql` — the detailed applicability and options rules from the updated `Тексты` sheet.
 
 ## End-to-end flow
 
@@ -99,7 +100,7 @@ The seller article is deterministic:
 
 The unique constraints on the binding and seller article make synchronization idempotent. The base offer title/description remain marketplace-independent fallback fields. Marketplace-specific generated content is stored in drafts instead of overwriting the base offer.
 
-Photos remain offer-specific and are attached later through `product_offers.media_set_id`, matching the workbook's instruction that each own article receives its own photographs. The workbook also states that the created positions share pricing; this repository does not yet contain a pricing aggregate for these offers, so the text/binding process deliberately does not invent one.
+Photos remain offer-specific and are attached later through `product_offers.media_set_id`, matching the workbook's instruction that each own article receives its own photographs. All positions generated from one source product retain the same `product_id` through their bindings; that product identity is the shared pricing-group key and prevents vehicle-specific offers from acquiring independent price ownership. Offer rows therefore do not duplicate price fields.
 
 ## 5. Immutable template revisions
 
@@ -123,7 +124,8 @@ The snapshot contains the template metadata, ordered blocks, ordered lines, cond
 - selected product classes, features, and glass properties;
 - feature parameter values;
 - glass color, sun-strip text, and glass change;
-- active vehicle applicability reached through the same twin graph, with model/body codes and year intervals merged per restyling phase;
+- vehicle applicability reached through the same twin graph, both as compact model/year entries and as individual body-level descriptions; inactive analogue groups remain in the description even though offer synchronization still excludes them;
+- per-subgroup applicability annotations containing condition, difference, and feature/equipment text;
 - original OEM numbers and other glass-manufacturer articles.
 
 For each active template matching the product kind, the generator loads the snapshot whose revision equals the template's current revision and renders it through `internal/cardgen`.
@@ -136,22 +138,31 @@ The resulting row in `product_offer_marketplace_drafts` stores both `card_templa
 
 `product_offer_marketplace_cards` is reserved as the publication target. It can copy a selected draft and pin the same template revision; no marketplace publishing endpoint is introduced by this change.
 
-## 7. Rules imported from `texts.xlsx`
+## 7. Rules imported from the `Тексты` sheet
 
-Migration `000142_texts_workbook_rules.up.sql` represents the workbook dated 2026-08-31.
+Migration `000142_texts_workbook_rules.up.sql` provides the base description, technical characteristics, catalogue numbers, and the original applicability heading. Migration `000143_texts_workbook_applicability_options.up.sql` applies the newly supplied black-text rules without modifying the earlier migration.
 
-Implemented sections:
+The active generated description now contains:
 
 - base description, including acoustic and thermal conditional marketing text;
-- all populated technical-characteristic lines, including fittings, sensors, cameras, heating, antennas, VIN, encapsulation, and certification;
+- populated technical-characteristic lines, including fittings, sensors, cameras, heating, antennas, VIN, encapsulation, and certification;
 - catalogue numbers: primary OEM, cross-numbers, written variants, Eurocode, and manufacturer articles;
-- applicability heading and the base-description rule that merges years/codes while keeping distinct facelift phases and non-world regions.
+- detailed applicability: an introduction, one expanded line per applicable body, the note heading, steering restriction, subgroup condition/difference/feature annotations, and the camera-calibration warning;
+- detailed factory-option explanations selected from product features, glass properties, sun-strip catalogue data, and steering position.
 
-Avito and Drom title blocks remain inactive because their title rules are empty in the workbook. Ozon remains inactive for the same reason.
+The compact base-description applicability and the final detailed applicability serve different purposes. The compact representation merges compatible years/codes per restyling phase while keeping non-world regions distinct. The detailed representation enumerates individual bodies and can include generation, restyling, production years, market, body codes/indexes, and body type.
 
-The workbook's Russian term `детермальное` maps to the database property `solar_control`. It must not use `athermal`; that enum value represents the separate athermal property. Migration `000142` corrects the older seed conditions accordingly.
+Subgroup annotations are already scoped by the offer's applicable variant IDs. Their summary-column code records where the distinction was entered; it is not used as a positive feature predicate, because annotations may validly describe the absence of an option (`без ...`) or one particular value among several.
 
-Rows that are headings only remain placeholders. No text has been invented for workbook sections without rules.
+The workbook's Russian term `детермальное` maps to the database property `solar_control`. It must not use `athermal`; that enum value represents the separate athermal property. The options section therefore has distinct `solar_control` and `athermal` conditions.
+
+### Deferred and placeholder rules
+
+Migration `000143` adds only populated black-text rules. It deliberately excludes the red/deferred Avito and Drom title sections, the red OTK/OEM applicability narrative, and the red package, payment, delivery, and warranty/quality sections. Ozon also remains inactive because the sheet supplies no Ozon rule.
+
+The black ARG, original-glass, advertisement, and work-schedule headings have no accompanying content rules. Their blocks remain inactive instead of inventing text.
+
+Migration `000142` had already activated the base and technical sun-strip fragments that are red in the updated sheet. Migration `000143` retains that legacy behavior; the separately black sun-strip explanation in the options section is newly active.
 
 ## 8. API operations
 
@@ -173,14 +184,18 @@ An administrator can explicitly regenerate and inspect an offer:
 - Analogue traversal is undirected and transitive.
 - Target bodies always belong to the target analogue variant.
 - An inactive group has bindings but no offer.
+- An inactive analogue can still appear in the active offer's applicability text.
 - A draft always refers to an existing immutable template revision.
 - Template edits do not mutate old draft or card text.
 - Empty workbook rules do not generate invented content.
+- Red/deferred rules are not introduced by migration `000143`.
 
 ## 10. Verification coverage
 
 - `internal/cardgen/render_test.go` checks base rendering and mutually exclusive conditional-line selection.
-- `internal/services/productOfferGeneration_test.go` checks applicability year/code merging, current ordering, and world-market merging per region.
+- `internal/cardgen/workbook_rules_test.go` checks the detailed-applicability renderers, applicability annotations, calibration text, the sun-strip option, steering conditions, and certification branding.
+- `internal/services/productOfferGeneration_test.go` checks compact applicability year/code merging, current ordering, and world-market merging per region.
+- `internal/services/vehicleGroupBodyAnalogue_test.go` checks the expanded body-level vehicle descriptions reused by detailed applicability.
 - `internal/apitest/product_offers_test.go` checks source offer creation, activation behavior, and propagation to an inactive analogue followed by activation.
-- `internal/apitest/card_configuration_seed_test.go` checks the populated technical and catalogue rules from the updated workbook.
+- `internal/apitest/card_configuration_seed_test.go` checks the populated technical, catalogue, applicability, and options rules from the updated workbook.
 - `internal/apitest/card_configuration_test.go` checks that configuration edits advance template revisions.

@@ -54,7 +54,7 @@ The subgroup footer uses this structure:
 Rules reproduced from the vehicle workbook:
 
 1. Between generation code and body series, use the value containing the largest slash-separated alternative set. Example: `XV70/71` instead of `XV70`.
-2. The first restyling is written as `рестайлинг 1`; later ones keep their number.
+2. The first restyling is written as `рестайлинг`; later ones keep their number.
 3. An open end year is written as `н.в.`.
 4. World/global region is omitted.
 5. A non-world region is omitted when that vehicle group has only one non-world region.
