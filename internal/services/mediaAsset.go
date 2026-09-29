@@ -37,7 +37,7 @@ import (
 type MediaAssetUploadFileInput struct {
 	Name        string
 	Description string
-	IsActive   bool
+	IsActive    bool
 	FileName    string
 	ContentType string
 	SizeBytes   int64
@@ -369,6 +369,20 @@ func (s *MediaAssetService) Delete(ctx context.Context, id string) (wmodels.Rows
 	if used {
 		return wmodels.RowsAffectedResponse{}, webapp.BadRequest(
 			"media asset is used by one or more media sets",
+			map[string]any{"id": id},
+		)
+	}
+	if err := conn.QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1
+			FROM public.media_bank_entries
+			WHERE media_asset_id = $1
+		)`, id).Scan(&used); err != nil {
+		return wmodels.RowsAffectedResponse{}, fmt.Errorf("check media asset photo-bank usage: %w", err)
+	}
+	if used {
+		return wmodels.RowsAffectedResponse{}, webapp.BadRequest(
+			"media asset is used by one or more photo-bank entries",
 			map[string]any{"id": id},
 		)
 	}

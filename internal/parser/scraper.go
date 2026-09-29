@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"path/filepath"
 	"sync"
 	"time"
 
@@ -27,6 +28,7 @@ type AGCScraper struct {
 	DBWorkerCount           int
 	DiscontinuedWorkerCount int
 	ImageDir                string
+	CertificateDir          string
 	BatchSize               int
 	BatchTimeoutSec         int
 }
@@ -49,6 +51,7 @@ func NewAGCScraper(
 		DBWorkerCount:           dbWorkerCount,
 		DiscontinuedWorkerCount: discontinuedWorkerCount,
 		ImageDir:                imageDir,
+		CertificateDir:          filepath.Join(filepath.Dir(imageDir), "agc-certificates"),
 		BatchSize:               defBatchSize,
 		BatchTimeoutSec:         defBatchTimeoutSec,
 	}
@@ -324,6 +327,11 @@ func (s *AGCScraper) worker(
 
 			if err := retryScrapeOperation(ctx, fmt.Sprintf("retrieve images for AGC product %q", item.AGCCode), func() error {
 				return s.Parser.RetrieveItemImages(ctx, &item, s.ImageDir)
+			}); err != nil {
+				s.sendError(ctx, errorChan, err)
+			}
+			if err := retryScrapeOperation(ctx, fmt.Sprintf("retrieve certificate for AGC product %q", item.AGCCode), func() error {
+				return s.Parser.RetrieveItemCertificate(ctx, &item, s.CertificateDir)
 			}); err != nil {
 				s.sendError(ctx, errorChan, err)
 			}

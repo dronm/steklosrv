@@ -80,6 +80,7 @@ func BuildRoutes() []webapp.Route {
 	productRoutes(&api)
 	productOfferRoutes(&api)
 	mediaAssetRoutes(&api)
+	mediaBankEntryRoutes(&api)
 	mediaSetRoutes(&api)
 	mediaSetItemRoutes(&api)
 	productVehicleGroupRoutes(&api)

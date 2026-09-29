@@ -131,6 +131,7 @@ type AGC struct {
 	Password                string `json:"password"`
 	ReqTimeoutSec           int    `json:"requestTimeoutSec"`
 	ImageDir                string `json:"imageDir"`
+	CertificateDir          string `json:"certificateDir"`
 	WorkerCount             int    `json:"workerCount"`
 	DBWorkerCount           int    `json:"dbWorkerCount"`
 	DiscontinuedWorkerCount int    `json:"discontinuedWorkerCount"`

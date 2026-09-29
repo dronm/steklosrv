@@ -121,6 +121,9 @@ func runAGCParserIteration(
 		cfg.DiscontinuedWorkerCount,
 		cfg.ImageDir,
 	)
+	if cfg.CertificateDir != "" {
+		scraper.CertificateDir = cfg.CertificateDir
+	}
 	scraper.BatchSize = cfg.DBBatchSize
 	scraper.BatchTimeoutSec = cfg.DBBatchTimeoutSec
 

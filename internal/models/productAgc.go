@@ -15,6 +15,12 @@ type ProductAgcItemImage struct {
 	Alt      string `json:"alt"`
 }
 
+type ProductAgcItemCertificate struct {
+	Number   string `json:"number"`
+	Src      string `json:"src"`
+	FileName string `json:"file_name"`
+}
+
 type ProductAgcItemVehicle struct {
 	Brand        string `json:"brand"`
 	Model        string `json:"model"`
@@ -22,26 +28,27 @@ type ProductAgcItemVehicle struct {
 }
 
 type ProductAgcAttrs struct {
-	EuroCode     string                  `json:"euro_code"`
-	AGCCode      string                  `json:"agc_code"`
-	OESCode      string                  `json:"oes_code"`
-	Name         string                  `json:"name"`
-	Href         string                  `json:"href"`
-	Status       string                  `json:"status"`
-	PricePartner float64                 `json:"price_partner"`
-	PriceBase    float64                 `json:"price_base"`
-	Images       []ProductAgcItemImage   `json:"image"`
-	Height       *float64                `json:"height"`
-	Length       *float64                `json:"length"`
-	Weight       *float64                `json:"weight"`
-	Producer     string                  `json:"producer"`
-	Options      []string                `json:"options"`
-	Color        string                  `json:"color"`
-	ProductType  string                  `json:"product_type"`
-	TechData     *string                 `json:"tech_data"`
-	Calibration  *string                 `json:"calibration"`
-	Stock        map[string]int          `json:"stock"` // 0, 1, 2- for many
-	Vehicles     []ProductAgcItemVehicle `json:"vehicles"`
+	EuroCode     string                     `json:"euro_code"`
+	AGCCode      string                     `json:"agc_code"`
+	OESCode      string                     `json:"oes_code"`
+	Name         string                     `json:"name"`
+	Href         string                     `json:"href"`
+	Status       string                     `json:"status"`
+	PricePartner float64                    `json:"price_partner"`
+	PriceBase    float64                    `json:"price_base"`
+	Images       []ProductAgcItemImage      `json:"image"`
+	Certificate  *ProductAgcItemCertificate `json:"certificate,omitempty"`
+	Height       *float64                   `json:"height"`
+	Length       *float64                   `json:"length"`
+	Weight       *float64                   `json:"weight"`
+	Producer     string                     `json:"producer"`
+	Options      []string                   `json:"options"`
+	Color        string                     `json:"color"`
+	ProductType  string                     `json:"product_type"`
+	TechData     *string                    `json:"tech_data"`
+	Calibration  *string                    `json:"calibration"`
+	Stock        map[string]int             `json:"stock"` // 0, 1, 2- for many
+	Vehicles     []ProductAgcItemVehicle    `json:"vehicles"`
 }
 
 type ProductAgc struct {

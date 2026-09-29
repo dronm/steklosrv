@@ -6,6 +6,7 @@ import (
 	"compress/gzip"
 	"context"
 	"crypto/md5"
+	"crypto/sha256"
 	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
@@ -17,6 +18,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -29,8 +31,9 @@ import (
 )
 
 const (
-	browserHeader = "Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:139.0) Gecko/20100101 Firefox/139.0"
-	loggedMarker  = "Лаборатория Автостекла"
+	browserHeader         = "Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:139.0) Gecko/20100101 Firefox/139.0"
+	loggedMarker          = "Лаборатория Автостекла"
+	maxAGCCertificateSize = 20 << 20
 )
 
 type HTTPClient interface {
@@ -456,6 +459,7 @@ func (p *AGCParser) ParseItem(ctx context.Context, content []byte, item *models.
 	if err != nil {
 		return fmt.Errorf("ParseItem NewDocumentFromReader(): %w", err)
 	}
+	item.Certificate = nil
 	doc.Find(`[class="product-item-property"]`).Each(func(i int, s *goquery.Selection) {
 		propName := strings.TrimSpace(s.Find(".product-item-property-header").Text())
 		propVal := strings.TrimSpace(s.Find(".product-item-property-text").Text())
@@ -487,6 +491,15 @@ func (p *AGCParser) ParseItem(ctx context.Context, content []byte, item *models.
 			}
 		case "Цвет":
 			item.Color = propVal
+		case "Сертификат":
+			link := s.Find(".product-item-property-text a[href]").First()
+			href := strings.TrimSpace(link.AttrOr("href", ""))
+			if href != "" {
+				item.Certificate = &models.ProductAgcItemCertificate{
+					Number: strings.TrimSpace(link.Text()),
+					Src:    href,
+				}
+			}
 		}
 	})
 
@@ -643,6 +656,156 @@ func (p *AGCParser) RetrieveItemImages(ctx context.Context, item *models.Product
 	}
 
 	return errors.Join(imageErrors...)
+}
+
+// RetrieveItemCertificate downloads the linked PDF separately from product pictures.
+// The source and certificate number remain in attrs even if the download fails.
+func (p *AGCParser) RetrieveItemCertificate(ctx context.Context, item *models.ProductAgcAttrs, dir string) error {
+	if item == nil || item.Certificate == nil || item.Certificate.Src == "" {
+		return nil
+	}
+	item.Certificate.FileName = ""
+	if item.AGCCode == "" {
+		return fmt.Errorf("RetrieveItemCertificate: AGCCode is required")
+	}
+	if dir == "" {
+		return fmt.Errorf("RetrieveItemCertificate: certificate directory is required")
+	}
+
+	certificateURL, err := p.resolveCertificateURL(item.Certificate.Src)
+	if err != nil {
+		return fmt.Errorf("RetrieveItemCertificate: AGC product %q: %w", item.AGCCode, err)
+	}
+
+	hash := sha256.Sum256([]byte(certificateURL.String()))
+	fileName := filepath.Join(dir, hex.EncodeToString(hash[:])+".pdf")
+	unlock := p.imageFileLocks.Lock(fileName)
+	defer unlock()
+
+	usable, err := usablePDFFile(fileName)
+	if err != nil {
+		return fmt.Errorf("RetrieveItemCertificate: inspect target file %q: %w", fileName, err)
+	}
+	if !usable {
+		if err := p.downloadCertificate(ctx, certificateURL, fileName); err != nil {
+			return fmt.Errorf("RetrieveItemCertificate: AGC product %q: %w", item.AGCCode, err)
+		}
+	}
+
+	item.Certificate.FileName = fileName
+	return nil
+}
+
+func (p *AGCParser) resolveCertificateURL(src string) (*url.URL, error) {
+	baseURL, err := url.Parse(p.Host)
+	if err != nil || baseURL.Host == "" || (baseURL.Scheme != "https" && baseURL.Scheme != "http") {
+		return nil, fmt.Errorf("invalid AGC host %q", p.Host)
+	}
+	linkURL, err := url.Parse(src)
+	if err != nil {
+		return nil, fmt.Errorf("parse certificate URL %q: %w", src, err)
+	}
+	if linkURL.User != nil {
+		return nil, fmt.Errorf("certificate URL contains user information")
+	}
+	certificateURL := baseURL.ResolveReference(linkURL)
+	if !sameAGCOrigin(baseURL, certificateURL) || !strings.HasPrefix(path.Clean(certificateURL.Path), "/upload/") {
+		return nil, fmt.Errorf("certificate URL must be under /upload/ on the AGC host: %q", src)
+	}
+	certificateURL.Fragment = ""
+	return certificateURL, nil
+}
+
+func sameAGCOrigin(baseURL, candidate *url.URL) bool {
+	return baseURL.Scheme == candidate.Scheme && strings.EqualFold(baseURL.Host, candidate.Host)
+}
+
+func (p *AGCParser) downloadCertificate(ctx context.Context, certificateURL *url.URL, fileName string) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, certificateURL.String(), nil)
+	if err != nil {
+		return fmt.Errorf("create certificate request: %w", err)
+	}
+	p.SetRequestHeaders(req, false)
+	req.Header.Set("Accept", "application/pdf")
+	req.Header.Set("Accept-Encoding", "identity")
+
+	client := p.httpClient
+	if httpClient, ok := client.(*http.Client); ok {
+		copy := *httpClient
+		copy.CheckRedirect = func(redirect *http.Request, via []*http.Request) error {
+			if redirect.URL.User != nil || !sameAGCOrigin(certificateURL, redirect.URL) || !strings.HasPrefix(path.Clean(redirect.URL.Path), "/upload/") {
+				return fmt.Errorf("certificate redirect left AGC /upload/ path")
+			}
+			if len(via) >= 10 {
+				return fmt.Errorf("too many certificate redirects")
+			}
+			return nil
+		}
+		client = &copy
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return fmt.Errorf("download certificate: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.Request == nil || !sameAGCOrigin(certificateURL, resp.Request.URL) || !strings.HasPrefix(path.Clean(resp.Request.URL.Path), "/upload/") {
+		return fmt.Errorf("certificate redirect left AGC /upload/ path")
+	}
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("certificate download returned HTTP %d", resp.StatusCode)
+	}
+	var reader io.Reader = resp.Body
+	switch strings.ToLower(strings.TrimSpace(resp.Header.Get("Content-Encoding"))) {
+	case "", "identity":
+	case "gzip":
+		gzipReader, err := gzip.NewReader(resp.Body)
+		if err != nil {
+			return fmt.Errorf("decompress certificate: %w", err)
+		}
+		defer gzipReader.Close()
+		reader = gzipReader
+	case "deflate":
+		deflateReader := flate.NewReader(resp.Body)
+		defer deflateReader.Close()
+		reader = deflateReader
+	default:
+		return fmt.Errorf("unsupported certificate encoding %q", resp.Header.Get("Content-Encoding"))
+	}
+	content, err := io.ReadAll(io.LimitReader(reader, maxAGCCertificateSize+1))
+	if err != nil {
+		return fmt.Errorf("read certificate: %w", err)
+	}
+	if len(content) > maxAGCCertificateSize {
+		return fmt.Errorf("certificate exceeds %d bytes", maxAGCCertificateSize)
+	}
+	if !bytes.HasPrefix(content, []byte("%PDF-")) {
+		return fmt.Errorf("certificate response is not a PDF")
+	}
+	if err := writeFileAtomic(fileName, content, 0o644); err != nil {
+		return fmt.Errorf("save certificate: %w", err)
+	}
+	return nil
+}
+
+func usablePDFFile(fileName string) (bool, error) {
+	usable, err := usableRegularFile(fileName)
+	if err != nil || !usable {
+		return usable, err
+	}
+	file, err := os.Open(fileName)
+	if err != nil {
+		return false, err
+	}
+	defer file.Close()
+	header := make([]byte, len("%PDF-"))
+	if _, err := io.ReadFull(file, header); err != nil {
+		if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+			return false, nil
+		}
+		return false, err
+	}
+	return bytes.Equal(header, []byte("%PDF-")), nil
 }
 
 func (p *AGCParser) retrieveItemImage(ctx context.Context, src string, fileName string) (bool, error) {

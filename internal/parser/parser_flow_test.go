@@ -1,7 +1,10 @@
 package parser
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -395,5 +398,199 @@ func TestParseItemParsesTechnicalDataAndCalibration(t *testing.T) {
 	}
 	if item.Calibration == nil || *item.Calibration != "стационарная и динамическая калибровка" {
 		t.Fatalf("Calibration = %v", item.Calibration)
+	}
+}
+
+func TestParseItemParsesCertificateSeparateFromImages(t *testing.T) {
+	t.Parallel()
+
+	content := []byte(`
+		<div class="product-item-property">
+			<div class="product-item-property-header">Сертификат</div>
+			<div class="product-item-property-text">
+				<a href="/upload/iblock/523/certificate.pdf" target="_blank"> B.00484_24 </a>
+			</div>
+		</div>
+	`)
+	parser := NewAGCParser("https://example.com", 5, "")
+	item := models.ProductAgcAttrs{}
+	if err := parser.ParseItem(context.Background(), content, &item); err != nil {
+		t.Fatalf("ParseItem() error = %v", err)
+	}
+	if item.Certificate == nil || item.Certificate.Number != "B.00484_24" || item.Certificate.Src != "/upload/iblock/523/certificate.pdf" {
+		t.Fatalf("certificate = %#v", item.Certificate)
+	}
+	if len(item.Images) != 0 {
+		t.Fatalf("product images = %#v, want none", item.Images)
+	}
+
+	encoded, err := json.Marshal(item)
+	if err != nil {
+		t.Fatalf("json.Marshal() error = %v", err)
+	}
+	if !bytes.Contains(encoded, []byte(`"certificate":{"number":"B.00484_24"`)) {
+		t.Fatalf("certificate missing from attrs JSON: %s", encoded)
+	}
+}
+
+func TestParseItemSkipsCertificateWithoutLink(t *testing.T) {
+	t.Parallel()
+
+	content := []byte(`<div class="product-item-property"><div class="product-item-property-header">Сертификат</div><div class="product-item-property-text">B.00484_24</div></div>`)
+	parser := NewAGCParser("https://example.com", 5, "")
+	item := models.ProductAgcAttrs{Certificate: &models.ProductAgcItemCertificate{Src: "/upload/old.pdf"}}
+	if err := parser.ParseItem(context.Background(), content, &item); err != nil {
+		t.Fatalf("ParseItem() error = %v", err)
+	}
+	if item.Certificate != nil {
+		t.Fatalf("certificate without link = %#v, want nil", item.Certificate)
+	}
+}
+
+func TestRetrieveItemCertificateDownloadsPDFOnce(t *testing.T) {
+	t.Parallel()
+
+	const pdf = "%PDF-1.4\ncertificate content"
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		if r.URL.Path != "/upload/iblock/523/certificate.pdf" || r.URL.Query().Get("version") != "1" {
+			t.Errorf("requested URL = %q", r.URL.String())
+		}
+		if !strings.Contains(r.Header.Get("Cookie"), "PHPSESSID=session-id") {
+			t.Errorf("missing parser session cookie: %q", r.Header.Get("Cookie"))
+		}
+		w.Header().Set("Content-Type", "application/pdf")
+		_, _ = w.Write([]byte(pdf))
+	}))
+	defer server.Close()
+
+	parser := NewAGCParser(server.URL, 5, "")
+	parser.SessID = "session-id"
+	certificateDir := filepath.Join(t.TempDir(), "agc-certificates")
+	newItem := func() models.ProductAgcAttrs {
+		return models.ProductAgcAttrs{
+			AGCCode: "4128659",
+			Certificate: &models.ProductAgcItemCertificate{
+				Number: "B.00484_24",
+				Src:    "/upload/iblock/523/certificate.pdf?version=1",
+			},
+		}
+	}
+	first := newItem()
+	if err := parser.RetrieveItemCertificate(context.Background(), &first, certificateDir); err != nil {
+		t.Fatalf("first RetrieveItemCertificate() error = %v", err)
+	}
+	if filepath.Dir(first.Certificate.FileName) != certificateDir {
+		t.Fatalf("certificate directory = %q, want %q", filepath.Dir(first.Certificate.FileName), certificateDir)
+	}
+	content, err := os.ReadFile(first.Certificate.FileName)
+	if err != nil || string(content) != pdf {
+		t.Fatalf("saved certificate = %q, error = %v", content, err)
+	}
+
+	second := newItem()
+	if err := parser.RetrieveItemCertificate(context.Background(), &second, certificateDir); err != nil {
+		t.Fatalf("cached RetrieveItemCertificate() error = %v", err)
+	}
+	if requests.Load() != 1 || second.Certificate.FileName != first.Certificate.FileName {
+		t.Fatalf("cached request count = %d, file names = %q and %q", requests.Load(), first.Certificate.FileName, second.Certificate.FileName)
+	}
+}
+
+func TestRetrieveItemCertificateRejectsNonPDFAndForeignHosts(t *testing.T) {
+	t.Parallel()
+
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		_, _ = w.Write([]byte("<html>not a certificate</html>"))
+	}))
+	defer server.Close()
+
+	parser := NewAGCParser(server.URL, 5, "")
+	for _, src := range []string{
+		"https://example.net/upload/certificate.pdf",
+		"//example.net/upload/certificate.pdf",
+		"/upload/../admin/secret.pdf",
+	} {
+		item := models.ProductAgcAttrs{AGCCode: "4128659", Certificate: &models.ProductAgcItemCertificate{Src: src}}
+		if err := parser.RetrieveItemCertificate(context.Background(), &item, t.TempDir()); err == nil || item.Certificate.FileName != "" {
+			t.Fatalf("unsafe certificate %q: error = %v, file = %q", src, err, item.Certificate.FileName)
+		}
+	}
+	if requests.Load() != 0 {
+		t.Fatalf("unsafe URLs caused %d HTTP requests", requests.Load())
+	}
+
+	item := models.ProductAgcAttrs{AGCCode: "4128659", Certificate: &models.ProductAgcItemCertificate{Src: "/upload/certificate.pdf"}}
+	if err := parser.RetrieveItemCertificate(context.Background(), &item, t.TempDir()); err == nil || item.Certificate.FileName != "" {
+		t.Fatalf("non-PDF response: error = %v, file = %q", err, item.Certificate.FileName)
+	}
+	if requests.Load() != 1 {
+		t.Fatalf("non-PDF request count = %d, want 1", requests.Load())
+	}
+}
+
+func TestRetrieveItemCertificateHandlesGzipResponse(t *testing.T) {
+	t.Parallel()
+
+	const pdf = "%PDF-1.7\ngzipped certificate"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Encoding", "gzip")
+		writer := gzip.NewWriter(w)
+		_, _ = writer.Write([]byte(pdf))
+		_ = writer.Close()
+	}))
+	defer server.Close()
+
+	parser := NewAGCParser(server.URL, 5, "")
+	item := models.ProductAgcAttrs{AGCCode: "4128659", Certificate: &models.ProductAgcItemCertificate{Src: "/upload/certificate.pdf"}}
+	if err := parser.RetrieveItemCertificate(context.Background(), &item, t.TempDir()); err != nil {
+		t.Fatalf("RetrieveItemCertificate() error = %v", err)
+	}
+	content, err := os.ReadFile(item.Certificate.FileName)
+	if err != nil || string(content) != pdf {
+		t.Fatalf("decompressed certificate = %q, error = %v", content, err)
+	}
+}
+
+func TestRetrieveItemCertificateRejectsRedirectOutsideAGCUpload(t *testing.T) {
+	t.Parallel()
+
+	var foreignRequests atomic.Int32
+	foreignServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		foreignRequests.Add(1)
+		_, _ = w.Write([]byte("%PDF-1.4\nforeign PDF"))
+	}))
+	defer foreignServer.Close()
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, foreignServer.URL+"/upload/certificate.pdf", http.StatusFound)
+	}))
+	defer server.Close()
+
+	parser := NewAGCParser(server.URL, 5, "")
+	item := models.ProductAgcAttrs{AGCCode: "4128659", Certificate: &models.ProductAgcItemCertificate{Src: "/upload/certificate.pdf"}}
+	if err := parser.RetrieveItemCertificate(context.Background(), &item, t.TempDir()); err == nil || item.Certificate.FileName != "" {
+		t.Fatalf("foreign redirect: error = %v, file = %q", err, item.Certificate.FileName)
+	}
+	if foreignRequests.Load() != 0 {
+		t.Fatalf("foreign redirect sent %d HTTP requests", foreignRequests.Load())
+	}
+}
+
+func TestRetrieveItemCertificateRejectsHTTPFailure(t *testing.T) {
+	t.Parallel()
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "not available", http.StatusNotFound)
+	}))
+	defer server.Close()
+
+	parser := NewAGCParser(server.URL, 5, "")
+	item := models.ProductAgcAttrs{AGCCode: "4128659", Certificate: &models.ProductAgcItemCertificate{Src: "/upload/certificate.pdf"}}
+	if err := parser.RetrieveItemCertificate(context.Background(), &item, t.TempDir()); err == nil || item.Certificate.FileName != "" {
+		t.Fatalf("HTTP failure: error = %v, file = %q", err, item.Certificate.FileName)
 	}
 }
