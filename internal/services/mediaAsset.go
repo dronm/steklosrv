@@ -393,6 +393,8 @@ func (s *MediaAssetService) Delete(ctx context.Context, id string) (wmodels.Rows
 			SELECT 1 FROM public.vehicle_group_certificate_photos WHERE media_asset_id = $1
 			UNION ALL
 			SELECT 1 FROM public.vehicle_group_agc_carousel_items WHERE media_asset_id = $1
+			UNION ALL
+			SELECT 1 FROM public.vehicle_group_subgroup_photos WHERE media_asset_id = $1
 		)`, id).Scan(&used); err != nil {
 		return wmodels.RowsAffectedResponse{}, fmt.Errorf("check vehicle group photo asset usage: %w", err)
 	}
@@ -402,6 +404,7 @@ func (s *MediaAssetService) Delete(ctx context.Context, id string) (wmodels.Rows
 			map[string]any{"id": id},
 		)
 	}
+
 	if err := conn.QueryRow(ctx, `
 		SELECT EXISTS (
 			SELECT 1 FROM public.product_brand_glass_photos WHERE media_asset_id = $1
