@@ -248,7 +248,7 @@ func defaultConfig() Config {
 				Enabled:       false,
 				Mode:          "api",
 				Timeout:       "300s",
-				MethodTimeout: "240s",
+				MethodTimeout: "400s",
 				Prompt:        "Remove all repeated translucent watermark letters from the entire image. Preserve the product exactly: shape, edges, glass tint, reflections, shadows, and clean catalog background. Do not change product geometry. Do not add new text or logos. Final result must look like a clean unwatermarked product photo.",
 				API: ProductImageRemoveWatermarksAPIConfig{
 					URL:          "https://api.openai.com/v1/images/edits",
@@ -375,7 +375,7 @@ func (c ProductImageRemoveWatermarksConfig) TimeoutDuration() (time.Duration, er
 }
 
 func (c ProductImageRemoveWatermarksConfig) MethodTimeoutDuration() (time.Duration, error) {
-	return parseDuration("product_images.remove_watermarks.method_timeout", c.Timeout)
+	return parseDuration("product_images.remove_watermarks.method_timeout", c.MethodTimeout)
 }
 
 func (c CORSConfig) WebappConfig() webapp.CORSConfig {

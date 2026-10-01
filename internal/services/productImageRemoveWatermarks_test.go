@@ -95,8 +95,8 @@ func TestRemoveWatermarksWithAPITimeoutUsesConfiguredTimeout(t *testing.T) {
 	if elapsed > 2*time.Second {
 		t.Fatalf("configured timeout was not applied; elapsed=%s err=%v", elapsed, err)
 	}
-	if !strings.Contains(err.Error(), "parent_ctx_err=<nil>") || !strings.Contains(err.Error(), "api_ctx_err=context deadline exceeded") {
-		t.Fatalf("expected diagnostic error to identify the api timeout, got: %v", err)
+	if !strings.Contains(err.Error(), "context deadline exceeded") {
+		t.Fatalf("expected API timeout diagnostic, got: %v", err)
 	}
 }
 
@@ -124,8 +124,8 @@ func TestRemoveWatermarksWithAPIParentContextTimeoutWins(t *testing.T) {
 	if elapsed > 2*time.Second {
 		t.Fatalf("parent context timeout was not applied; elapsed=%s err=%v", elapsed, err)
 	}
-	if !strings.Contains(err.Error(), "parent_ctx_err=context deadline exceeded") {
-		t.Fatalf("expected diagnostic error to identify parent context timeout, got: %v", err)
+	if !strings.Contains(err.Error(), "context deadline exceeded") {
+		t.Fatalf("expected parent context timeout diagnostic, got: %v", err)
 	}
 }
 

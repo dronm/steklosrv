@@ -1,18 +1,11 @@
 package services
 
 import (
-	"bytes"
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"mime/multipart"
-	"net/http"
-	"net/textproto"
 	"os"
-	"os/exec"
 	"path"
 	"path/filepath"
 	"strconv"
@@ -21,6 +14,7 @@ import (
 
 	"github.com/dronm/ds/v4"
 	"github.com/dronm/steklomarket/internal/models"
+	"github.com/dronm/steklomarket/pkg/watermark"
 	"github.com/dronm/webapp"
 )
 
@@ -142,20 +136,11 @@ func (s *ProductImageService) RemoveWatermarks(ctx context.Context, input models
 }
 
 func (s *ProductImageService) processWatermarkRemoval(ctx context.Context, image models.ProductImage, inputAbs string, outputAbs string, prompt string) error {
-	switch s.watermarkRemovalMode() {
-	case "api":
-		return s.removeWatermarksWithAPI(ctx, image, inputAbs, outputAbs, prompt)
-	case "script":
-		return s.removeWatermarksWithScript(ctx, image, inputAbs, outputAbs, prompt)
-	default:
-		return webapp.Internal("unsupported product image watermark removal mode", map[string]any{
-			"mode": s.Config.RemoveWatermarks.Mode,
-		})
-	}
+	return s.processWatermarks(ctx, image, inputAbs, outputAbs, prompt, s.watermarkRemovalMode())
 }
 
 func (s *ProductImageService) watermarkRemovalMode() string {
-	mode := strings.TrimSpace(s.Config.RemoveWatermarks.Mode)
+	mode := strings.ToLower(strings.TrimSpace(s.Config.RemoveWatermarks.Mode))
 	if mode == "" {
 		return "api"
 	}
@@ -163,216 +148,30 @@ func (s *ProductImageService) watermarkRemovalMode() string {
 }
 
 func (s *ProductImageService) removeWatermarksWithScript(ctx context.Context, image models.ProductImage, inputAbs string, outputAbs string, prompt string) error {
-	path := strings.TrimSpace(s.Config.RemoveWatermarks.Script.Path)
-	if path == "" {
-		return webapp.Internal("product image watermark removal script path is not configured", nil)
-	}
-
-	args := s.Config.RemoveWatermarks.Script.Args
-	if len(args) == 0 {
-		args = []string{"{input}", "{output}", "{prompt}"}
-	}
-
-	expandedArgs := make([]string, len(args))
-	for index, arg := range args {
-		expandedArgs[index] = strings.NewReplacer(
-			"{input}", inputAbs,
-			"{output}", outputAbs,
-			"{prompt}", prompt,
-			"{image_id}", image.ID,
-			"{product_id}", strconv.Itoa(image.ProductID),
-			"{original_name}", image.OriginalName,
-		).Replace(arg)
-	}
-
-	cmd := exec.CommandContext(ctx, path, expandedArgs...)
-	output, err := cmd.CombinedOutput()
-	if err != nil {
-		return fmt.Errorf(
-			"remove product image watermarks with script: ctx_err=%v: %w: %s",
-			ctx.Err(),
-			err,
-			strings.TrimSpace(string(output)),
-		)
-	}
-
-	if stat, err := os.Stat(outputAbs); err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return webapp.Internal("product image watermark removal script did not create output file", map[string]any{
-				"output": outputAbs,
-			})
-		}
-		return fmt.Errorf("stat watermark removal script output: %w", err)
-	} else if stat.Size() == 0 {
-		return webapp.Internal("product image watermark removal script created an empty output file", map[string]any{
-			"output": outputAbs,
-		})
-	}
-
-	return nil
+	return s.processWatermarks(ctx, image, inputAbs, outputAbs, prompt, "script")
 }
 
 func (s *ProductImageService) removeWatermarksWithAPI(ctx context.Context, image models.ProductImage, inputAbs string, outputAbs string, prompt string) error {
-	apiConfig := s.Config.RemoveWatermarks.API
-	apiURL := strings.TrimSpace(apiConfig.URL)
-	if apiURL == "" {
-		return webapp.Internal("product image watermark removal api url is not configured", nil)
-	}
+	return s.processWatermarks(ctx, image, inputAbs, outputAbs, prompt, "api")
+}
 
-	apiKey := strings.TrimSpace(apiConfig.APIKey)
-	if apiKey == "" && strings.TrimSpace(apiConfig.APIKeyEnv) != "" {
-		apiKey = strings.TrimSpace(os.Getenv(strings.TrimSpace(apiConfig.APIKeyEnv)))
-	}
-	if apiKey == "" {
-		return webapp.Internal("product image watermark removal api key is not configured", map[string]any{
-			"api_key_env": apiConfig.APIKeyEnv,
-		})
-	}
-
-	model := strings.TrimSpace(apiConfig.Model)
-	if model == "" {
-		model = "gpt-image-2"
-	}
-	imageField := strings.TrimSpace(apiConfig.ImageField)
-	if imageField == "" {
-		imageField = "image[]"
-	}
-	promptField := apiConfig.PromptField
-	if promptField == "" {
-		promptField = "prompt"
-	}
-
-	var body bytes.Buffer
-	writer := multipart.NewWriter(&body)
-	if err := writer.WriteField("model", model); err != nil {
-		return fmt.Errorf("write watermark removal model field: %w", err)
-	}
-	if err := writer.WriteField(promptField, prompt); err != nil {
-		return fmt.Errorf("write watermark removal prompt field: %w", err)
-	}
-	if strings.TrimSpace(apiConfig.OutputFormat) != "" {
-		if err := writer.WriteField("output_format", strings.TrimSpace(apiConfig.OutputFormat)); err != nil {
-			return fmt.Errorf("write watermark removal output_format field: %w", err)
-		}
-	}
-	if strings.TrimSpace(apiConfig.Size) != "" {
-		if err := writer.WriteField("size", strings.TrimSpace(apiConfig.Size)); err != nil {
-			return fmt.Errorf("write watermark removal size field: %w", err)
-		}
-	}
-	if strings.TrimSpace(apiConfig.Quality) != "" {
-		if err := writer.WriteField("quality", strings.TrimSpace(apiConfig.Quality)); err != nil {
-			return fmt.Errorf("write watermark removal quality field: %w", err)
-		}
-	}
-
-	file, err := os.Open(inputAbs)
+func (s *ProductImageService) processWatermarks(ctx context.Context, image models.ProductImage, inputAbs string, outputAbs string, prompt string, mode string) error {
+	images := s.Config
+	images.RemoveWatermarks.Mode = mode
+	images.RemoveWatermarks.Prompt = prompt
+	processor, err := newWatermarkProcessor(images)
 	if err != nil {
-		return fmt.Errorf("open product image for watermark removal: %w", err)
+		return err
 	}
-	defer file.Close()
-
-	fileName := image.OriginalName
-	if strings.TrimSpace(fileName) == "" {
-		fileName = filepath.Base(inputAbs)
-	}
-
-	contentType, err := detectImageContentType(file)
-	if err != nil {
-		return fmt.Errorf("detect product image content type for watermark removal: %w", err)
-	}
-
-	part, err := createMultipartImagePart(writer, imageField, fileName, contentType)
-	if err != nil {
-		return fmt.Errorf("create watermark removal image form file: %w", err)
-	}
-
-	if _, err := io.Copy(part, file); err != nil {
-		return fmt.Errorf("write product image to watermark removal request: %w", err)
-	}
-	if err := writer.Close(); err != nil {
-		return fmt.Errorf("close watermark removal multipart writer: %w", err)
-	}
-
-	dur, err := s.Config.RemoveWatermarks.TimeoutDuration()
-	if err != nil {
-		return fmt.Errorf("RemoveWatermarks.TimeoutDuration(): %w", err)
-	}
-
-	apiCtx := ctx
-	cancel := func() {}
-	if dur > 0 {
-		apiCtx, cancel = context.WithTimeout(ctx, dur)
-	}
-	defer cancel()
-
-	request, err := http.NewRequestWithContext(apiCtx, http.MethodPost, apiURL, &body)
-	if err != nil {
-		return fmt.Errorf("create watermark removal request: %w", err)
-	}
-	request.Header.Set("Authorization", "Bearer "+apiKey)
-	request.Header.Set("Content-Type", writer.FormDataContentType())
-	request.Header.Set("Accept", "application/json")
-	if s.QueryID != "" {
-		request.Header.Set(webapp.DefaultQueryIDHeader, s.QueryID)
-	}
-
-	if err := ctx.Err(); err != nil {
-		return fmt.Errorf("watermark removal parent context already canceled before api request: %w", err)
-	}
-	if err := apiCtx.Err(); err != nil {
-		return fmt.Errorf("watermark removal api context already canceled before api request: timeout=%s: %w", dur, err)
-	}
-
-	response, err := http.DefaultClient.Do(request)
-	if err != nil {
-		return fmt.Errorf(
-			"execute watermark removal request: parent_ctx_err=%v api_ctx_err=%v configured_timeout=%s: %w",
-			ctx.Err(),
-			apiCtx.Err(),
-			dur,
-			err,
-		)
-	}
-	defer response.Body.Close()
-
-	responseBody, err := io.ReadAll(io.LimitReader(response.Body, 64*1024*1024))
-	if err != nil {
-		return fmt.Errorf("read watermark removal response: %w", err)
-	}
-	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
-		return fmt.Errorf("watermark removal api returned status %d: %s", response.StatusCode, strings.TrimSpace(string(limitBytes(responseBody, 4096))))
-	}
-
-	var parsed struct {
-		Data []struct {
-			B64JSON string `json:"b64_json"`
-		} `json:"data"`
-	}
-	if err := json.Unmarshal(responseBody, &parsed); err != nil {
-		return fmt.Errorf("parse watermark removal response json: %w", err)
-	}
-	if len(parsed.Data) == 0 || strings.TrimSpace(parsed.Data[0].B64JSON) == "" {
-		return webapp.Internal("watermark removal api did not return image data", nil)
-	}
-
-	decoded, err := base64.StdEncoding.DecodeString(parsed.Data[0].B64JSON)
-	if err != nil {
-		return fmt.Errorf("decode watermark removal image data: %w", err)
-	}
-	if len(decoded) == 0 {
-		return webapp.Internal("watermark removal api returned an empty image", nil)
-	}
-	if int64(len(decoded)) > s.Config.MaxFileSize {
-		return webapp.BadRequest("processed image is too large", map[string]any{
-			"max_file_size": s.Config.MaxFileSize,
-		})
-	}
-	if err := os.WriteFile(outputAbs, decoded, 0o644); err != nil {
-		return fmt.Errorf("write processed product image file: %w", err)
-	}
-
-	return nil
+	_, err = processor.Process(ctx, watermark.Source{
+		InputPath:    inputAbs,
+		OutputPath:   outputAbs,
+		OriginalName: image.OriginalName,
+		ID:           image.ID,
+		ProductID:    image.ProductID,
+		QueryID:      s.QueryID,
+	})
+	return err
 }
 
 func (s *ProductImageService) replaceProductImageFile(
@@ -519,40 +318,4 @@ func (s *ProductImageService) replaceProductImageFile(
 	}
 
 	return &updatedImage, nil
-}
-
-func detectImageContentType(file *os.File) (string, error) {
-	buffer := make([]byte, 512)
-
-	n, err := file.Read(buffer)
-	if err != nil && err != io.EOF {
-		return "", fmt.Errorf("read image header: %w", err)
-	}
-
-	if _, err := file.Seek(0, io.SeekStart); err != nil {
-		return "", fmt.Errorf("seek image after content type detection: %w", err)
-	}
-
-	contentType := http.DetectContentType(buffer[:n])
-
-	switch contentType {
-	case "image/jpeg", "image/png", "image/webp":
-		return contentType, nil
-	default:
-		return "", fmt.Errorf("unsupported image content type: %s", contentType)
-	}
-}
-
-func createMultipartImagePart(writer *multipart.Writer, fieldName string, fileName string, contentType string) (io.Writer, error) {
-	escape := strings.NewReplacer("\\", "\\\\", `"`, `\"`).Replace
-
-	header := make(textproto.MIMEHeader)
-	header.Set("Content-Disposition", fmt.Sprintf(
-		`form-data; name="%s"; filename="%s"`,
-		escape(fieldName),
-		escape(fileName),
-	))
-	header.Set("Content-Type", contentType)
-
-	return writer.CreatePart(header)
 }

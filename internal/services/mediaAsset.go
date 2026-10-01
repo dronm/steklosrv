@@ -206,19 +206,6 @@ func (s *MediaAssetService) ReplaceFile(ctx context.Context, input MediaAssetRep
 		}
 	}()
 
-	metadata := copyMediaMetadata(existing.Metadata)
-	for key, value := range input.Metadata {
-		metadata[key] = value
-	}
-	metadata["source"] = "file"
-	metadata["declared_content_type"] = input.ContentType
-	metadata["declared_size_bytes"] = input.SizeBytes
-	metadata["detected_content_type"] = fileData.ContentType
-	metadataJSON, err := json.Marshal(metadata)
-	if err != nil {
-		return nil, fmt.Errorf("marshal media asset metadata: %w", err)
-	}
-
 	var rowsAffected int64
 	err = func() error {
 		poolConn, connID, err := s.DB.GetPrimary(ctx)
@@ -227,7 +214,45 @@ func (s *MediaAssetService) ReplaceFile(ctx context.Context, input MediaAssetRep
 		}
 		defer s.DB.Release(poolConn, connID)
 
-		cmdTag, err := poolConn.Conn().Exec(ctx, `
+		tx, err := poolConn.Conn().Begin(ctx)
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback(ctx)
+		// Lock the asset before checking its version references. Carousel foreign
+		// keys take a conflicting key-share lock, so a concurrent reference cannot
+		// be attached between this check and the file-metadata replacement.
+		var metadataJSON []byte
+		if err := tx.QueryRow(ctx, `
+			SELECT stored_path, preview_path, metadata FROM public.media_assets WHERE id = $1 FOR UPDATE
+		`, input.ID).Scan(&existing.StoredPath, &existing.PreviewPath, &metadataJSON); err != nil {
+			if errors.Is(err, ds.ErrNoRows) {
+				return webapp.NotFound("media asset not found", map[string]any{"id": input.ID})
+			}
+			return err
+		}
+		if err := protectAGCCarouselAssetReplacement(ctx, tx, input.ID); err != nil {
+			return err
+		}
+		metadata := make(map[string]any)
+		if err := json.Unmarshal(metadataJSON, &metadata); err != nil {
+			return fmt.Errorf("read locked media asset metadata: %w", err)
+		}
+		if metadata == nil {
+			metadata = make(map[string]any)
+		}
+		for key, value := range input.Metadata {
+			metadata[key] = value
+		}
+		metadata["source"] = "file"
+		metadata["declared_content_type"] = input.ContentType
+		metadata["declared_size_bytes"] = input.SizeBytes
+		metadata["detected_content_type"] = fileData.ContentType
+		metadataJSON, err = json.Marshal(metadata)
+		if err != nil {
+			return fmt.Errorf("marshal media asset metadata: %w", err)
+		}
+		cmdTag, err := tx.Exec(ctx, `
 			UPDATE public.media_assets
 			SET original_name = $2,
 				stored_path = $3,
@@ -251,11 +276,11 @@ func (s *MediaAssetService) ReplaceFile(ctx context.Context, input MediaAssetRep
 			fileData.ChecksumSHA256,
 			metadataJSON,
 		)
-		if err == nil {
-			rowsAffected = cmdTag.RowsAffected()
+		if err != nil {
+			return err
 		}
-
-		return err
+		rowsAffected = cmdTag.RowsAffected()
+		return tx.Commit(ctx)
 	}()
 	if err != nil {
 		return nil, fmt.Errorf("replace media asset file: %w", err)
@@ -267,6 +292,22 @@ func (s *MediaAssetService) ReplaceFile(ctx context.Context, input MediaAssetRep
 	cleanup = false
 	s.removeStoredFiles(existing.StoredPath, mediaAssetStringValue(existing.PreviewPath))
 	return s.Detail(ctx, input.ID)
+}
+
+func protectAGCCarouselAssetReplacement(ctx context.Context, q ds.Querier, assetID string) error {
+	var protected bool
+	if err := q.QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM public.vehicle_group_agc_carousel_items
+			WHERE original_media_asset_id = $1 OR watermark_removed_media_asset_id = $1
+		)
+	`, assetID).Scan(&protected); err != nil {
+		return fmt.Errorf("check immutable AGC photo versions: %w", err)
+	}
+	if protected {
+		return webapp.Conflict("original and cleaned AGC photos cannot be replaced; import a new source or process the original again", map[string]any{"id": assetID})
+	}
+	return nil
 }
 
 func (s *MediaAssetService) List(ctx context.Context, params modelbind.CollectionParams) (wmodels.CollectionResponse[*models.MediaAsset], error) {
@@ -392,7 +433,8 @@ func (s *MediaAssetService) Delete(ctx context.Context, id string) (wmodels.Rows
 			UNION ALL
 			SELECT 1 FROM public.vehicle_group_certificate_photos WHERE media_asset_id = $1
 			UNION ALL
-			SELECT 1 FROM public.vehicle_group_agc_carousel_items WHERE media_asset_id = $1
+			SELECT 1 FROM public.vehicle_group_agc_carousel_items
+			WHERE media_asset_id = $1 OR original_media_asset_id = $1 OR watermark_removed_media_asset_id = $1
 			UNION ALL
 			SELECT 1 FROM public.vehicle_group_subgroup_photos WHERE media_asset_id = $1
 		)`, id).Scan(&used); err != nil {
@@ -401,19 +443,6 @@ func (s *MediaAssetService) Delete(ctx context.Context, id string) (wmodels.Rows
 	if used {
 		return wmodels.RowsAffectedResponse{}, webapp.BadRequest(
 			"media asset is used by a vehicle group photo",
-			map[string]any{"id": id},
-		)
-	}
-
-	if err := conn.QueryRow(ctx, `
-		SELECT EXISTS (
-			SELECT 1 FROM public.product_brand_glass_photos WHERE media_asset_id = $1
-		)`, id).Scan(&used); err != nil {
-		return wmodels.RowsAffectedResponse{}, fmt.Errorf("check product brand glass photo asset usage: %w", err)
-	}
-	if used {
-		return wmodels.RowsAffectedResponse{}, webapp.BadRequest(
-			"Медиафайл используется в фото бренда производителя стекла",
 			map[string]any{"id": id},
 		)
 	}

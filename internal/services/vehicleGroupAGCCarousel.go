@@ -29,10 +29,11 @@ import (
 // Carousels belong to a vehicle group and an AGC source code. Source images
 // are copied to media_assets, independent of product bindings and parser files.
 type VehicleGroupAGCCarouselService struct {
-	DB      ds.Provider
-	Session session.Session
-	AGC     config.AGC
-	Assets  *MediaAssetService
+	DB         ds.Provider
+	Session    session.Session
+	AGC        config.AGC
+	Assets     *MediaAssetService
+	Watermarks agcCarouselWatermarkProcessor
 }
 
 func RegisterVehicleGroupAGCCarouselService(images config.ProductImagesConfig, agc config.AGC) {
@@ -110,10 +111,14 @@ func (s *VehicleGroupAGCCarouselService) Detail(ctx context.Context, groupID int
 	rows, err = conn.Query(ctx, `
 		SELECT item.carousel_id, item.id, item.position, item.media_asset_id,
 			item.meaning_code, item.meaning_source, item.source_index, item.source_url,
-			asset.stored_path, COALESCE(NULLIF(asset.preview_path, ''), asset.stored_path)
+			asset.stored_path, COALESCE(NULLIF(asset.preview_path, ''), asset.stored_path),
+			item.original_media_asset_id, original.stored_path,
+			COALESCE(item.watermark_removed_media_asset_id, ''), COALESCE(cleaned.stored_path, '')
 		FROM public.vehicle_group_agc_carousel_items AS item
 		JOIN public.vehicle_group_agc_carousels AS carousel ON carousel.id = item.carousel_id
 		JOIN public.media_assets AS asset ON asset.id = item.media_asset_id
+		JOIN public.media_assets AS original ON original.id = item.original_media_asset_id
+		LEFT JOIN public.media_assets AS cleaned ON cleaned.id = item.watermark_removed_media_asset_id
 		WHERE carousel.vehicle_group_id = $1
 		ORDER BY item.carousel_id, item.position
 	`, groupID)
@@ -123,14 +128,21 @@ func (s *VehicleGroupAGCCarouselService) Detail(ctx context.Context, groupID int
 	for rows.Next() {
 		var item models.VehicleGroupAGCCarouselItem
 		var carouselID int64
-		var storedPath, previewPath string
+		var storedPath, previewPath, originalPath, cleanedPath string
 		if err := rows.Scan(&carouselID, &item.ID, &item.Position, &item.MediaAssetID, &item.MeaningCode,
-			&item.MeaningSource, &item.SourceIndex, &item.SourceURL, &storedPath, &previewPath); err != nil {
+			&item.MeaningSource, &item.SourceIndex, &item.SourceURL, &storedPath, &previewPath,
+			&item.OriginalMediaAssetID, &originalPath, &item.WatermarkRemovedMediaAssetID, &cleanedPath); err != nil {
 			rows.Close()
 			return nil, fmt.Errorf("scan AGC carousel item: %w", err)
 		}
 		item.ImageURL = s.Assets.publicURL(storedPath)
 		item.PreviewURL = s.Assets.publicURL(previewPath)
+		item.OriginalImageURL = s.Assets.publicURL(originalPath)
+		if cleanedPath != "" {
+			item.WatermarkRemovedImageURL = s.Assets.publicURL(cleanedPath)
+		}
+		item.HasWatermarkRemovedImage = item.WatermarkRemovedMediaAssetID != ""
+		item.WatermarksRemoved = item.HasWatermarkRemovedImage && item.MediaAssetID == item.WatermarkRemovedMediaAssetID
 		if index, ok := indices[carouselID]; ok {
 			state.Carousels[index].Items = append(state.Carousels[index].Items, item)
 		}
@@ -274,13 +286,17 @@ func agcCarouselMeanings(features map[string]bool, moulding bool, photoCount int
 }
 
 type agcCarouselStored struct {
-	ID            int64
-	Position      int
-	AssetID       string
-	Meaning       string
-	MeaningSource string
-	SourceIndex   int
-	SourceURL     string
+	ID                int64
+	Position          int
+	AssetID           string
+	Meaning           string
+	MeaningSource     string
+	SourceIndex       int
+	SourceURL         string
+	OriginalAssetID   string
+	CleanedAssetID    string
+	OriginalChecksum  string
+	WatermarkRevision int64
 }
 
 func orderAGCCarouselSources(images []models.ProductAgcItemImage, old []agcCarouselStored, defaults []string) []agcCarouselStored {
@@ -295,7 +311,10 @@ func orderAGCCarouselSources(images []models.ProductAgcItemImage, old []agcCarou
 	for i, image := range images {
 		item := agcCarouselStored{SourceIndex: i + 1, SourceURL: image.Src, Meaning: defaults[i], MeaningSource: "automatic"}
 		if matches := previous[image.Src]; len(matches) != 0 {
-			item.ID, item.AssetID, item.Position = matches[0].ID, matches[0].AssetID, matches[0].Position
+			matched := matches[0]
+			item.ID, item.AssetID, item.Position = matched.ID, matched.AssetID, matched.Position
+			item.OriginalAssetID, item.CleanedAssetID = matched.OriginalAssetID, matched.CleanedAssetID
+			item.OriginalChecksum, item.WatermarkRevision = matched.OriginalChecksum, matched.WatermarkRevision
 			if matches[0].MeaningSource == "manual" {
 				item.Meaning, item.MeaningSource = matches[0].Meaning, "manual"
 			}
@@ -628,6 +647,7 @@ func (s *VehicleGroupAGCCarouselService) Import(ctx context.Context, input model
 
 	// Stage managed copies first. A failure cannot remove the previously saved carousel.
 	created := make([]string, 0, len(paths))
+	staged := make([]*models.MediaAsset, 0, len(paths))
 	committed := false
 	defer func() {
 		if !committed {
@@ -665,6 +685,7 @@ func (s *VehicleGroupAGCCarouselService) Import(ctx context.Context, input model
 			return nil, fmt.Errorf("import AGC image %d: %w", i+1, err)
 		}
 		created = append(created, asset.ID)
+		staged = append(staged, asset)
 	}
 	poolConn, connID, err := s.DB.GetPrimary(ctx)
 	if err != nil {
@@ -716,7 +737,7 @@ func (s *VehicleGroupAGCCarouselService) Import(ctx context.Context, input model
 	}
 	items := orderAGCCarouselSources(source.Images, old, agcCarouselMeanings(source.Features, source.Moulding, len(source.Images)))
 	for i := range items {
-		items[i].AssetID = created[items[i].SourceIndex-1]
+		items[i] = reconcileAGCCarouselAsset(items[i], staged[items[i].SourceIndex-1])
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM public.vehicle_group_agc_carousel_items WHERE carousel_id = $1`, carouselID); err != nil {
 		return nil, fmt.Errorf("replace AGC carousel items: %w", err)
@@ -724,9 +745,12 @@ func (s *VehicleGroupAGCCarouselService) Import(ctx context.Context, input model
 	for _, item := range items {
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO public.vehicle_group_agc_carousel_items
-			(carousel_id, position, media_asset_id, meaning_code, meaning_source, source_index, source_url)
-			VALUES ($1, $2, $3, $4, $5, $6, $7)
-		`, carouselID, item.Position, item.AssetID, item.Meaning, item.MeaningSource, item.SourceIndex, item.SourceURL); err != nil {
+			(id, carousel_id, position, media_asset_id, meaning_code, meaning_source, source_index, source_url,
+				original_media_asset_id, watermark_removed_media_asset_id, watermark_revision)
+			VALUES (COALESCE(NULLIF($1, 0), nextval(pg_get_serial_sequence('public.vehicle_group_agc_carousel_items', 'id'))),
+				$2, $3, $4, $5, $6, $7, $8, $9, NULLIF($10, ''), $11)
+		`, item.ID, carouselID, item.Position, item.AssetID, item.Meaning, item.MeaningSource, item.SourceIndex,
+			item.SourceURL, item.OriginalAssetID, item.CleanedAssetID, item.WatermarkRevision); err != nil {
 			return nil, fmt.Errorf("save AGC carousel item %d: %w", item.SourceIndex, err)
 		}
 	}
@@ -747,9 +771,13 @@ func (s *VehicleGroupAGCCarouselService) Import(ctx context.Context, input model
 	committed = true
 	cleanupContext, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
+	// Matched unchanged originals keep both versions. Delete only assets which are
+	// no longer referenced, including the redundant staged copies of those photos.
+	cleanupIDs := append([]string(nil), created...)
 	for _, item := range old {
-		s.tryDeleteAsset(cleanupContext, item.AssetID)
+		cleanupIDs = append(cleanupIDs, item.assetIDs()...)
 	}
+	s.tryDeleteAssets(cleanupContext, cleanupIDs...)
 	return s.Detail(ctx, groupID)
 }
 
@@ -767,8 +795,12 @@ func sameAGCCarouselImages(left, right []models.ProductAgcItemImage) bool {
 
 func loadAGCCarouselStored(ctx context.Context, tx ds.Tx, carouselID int64) ([]agcCarouselStored, error) {
 	rows, err := tx.Query(ctx, `
-		SELECT id, position, media_asset_id, meaning_code, meaning_source, source_index, source_url
-		FROM public.vehicle_group_agc_carousel_items WHERE carousel_id = $1 ORDER BY position
+		SELECT item.id, item.position, item.media_asset_id, item.meaning_code, item.meaning_source,
+			item.source_index, item.source_url, item.original_media_asset_id,
+			COALESCE(item.watermark_removed_media_asset_id, ''), original.checksum_sha256, item.watermark_revision
+		FROM public.vehicle_group_agc_carousel_items AS item
+		JOIN public.media_assets AS original ON original.id = item.original_media_asset_id
+		WHERE item.carousel_id = $1 ORDER BY item.position
 	`, carouselID)
 	if err != nil {
 		return nil, fmt.Errorf("load saved AGC carousel: %w", err)
@@ -778,7 +810,8 @@ func loadAGCCarouselStored(ctx context.Context, tx ds.Tx, carouselID int64) ([]a
 	for rows.Next() {
 		var item agcCarouselStored
 		if err := rows.Scan(&item.ID, &item.Position, &item.AssetID, &item.Meaning, &item.MeaningSource,
-			&item.SourceIndex, &item.SourceURL); err != nil {
+			&item.SourceIndex, &item.SourceURL, &item.OriginalAssetID, &item.CleanedAssetID,
+			&item.OriginalChecksum, &item.WatermarkRevision); err != nil {
 			return nil, fmt.Errorf("scan saved AGC carousel: %w", err)
 		}
 		result = append(result, item)
@@ -791,6 +824,32 @@ func loadAGCCarouselStored(ctx context.Context, tx ds.Tx, carouselID int64) ([]a
 
 func (s *VehicleGroupAGCCarouselService) tryDeleteAsset(ctx context.Context, id string) {
 	_, _ = s.Assets.Delete(ctx, id)
+}
+
+func (s *VehicleGroupAGCCarouselService) tryDeleteAssets(ctx context.Context, ids ...string) {
+	seen := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		if id != "" && !seen[id] {
+			seen[id] = true
+			s.tryDeleteAsset(ctx, id)
+		}
+	}
+}
+
+func (item agcCarouselStored) assetIDs() []string {
+	return []string{item.AssetID, item.OriginalAssetID, item.CleanedAssetID}
+}
+
+func reconcileAGCCarouselAsset(item agcCarouselStored, staged *models.MediaAsset) agcCarouselStored {
+	if item.OriginalAssetID != "" && item.OriginalChecksum != "" && item.OriginalChecksum == staged.ChecksumSHA256 {
+		return item
+	}
+	// A changed source image is a new original; a previous cleaned result cannot
+	// be applied to it. Position and meanings stay attached to the matching URL.
+	item.ID, item.WatermarkRevision = 0, 0
+	item.AssetID, item.OriginalAssetID = staged.ID, staged.ID
+	item.CleanedAssetID, item.OriginalChecksum = "", staged.ChecksumSHA256
+	return item
 }
 
 func (s *VehicleGroupAGCCarouselService) Selection(ctx context.Context, input models.VehicleGroupAGCCarouselSelectionRequest) (*models.VehicleGroupAGCCarousel, error) {
@@ -970,12 +1029,12 @@ func (s *VehicleGroupAGCCarouselService) ShiftRight(ctx context.Context, input m
 	if _, err := tx.Exec(ctx, `SET CONSTRAINTS vehicle_group_agc_carousel_position_uq DEFERRED`); err != nil {
 		return nil, err
 	}
-	var discardedAssetID string
+	var discardedAssetID, discardedOriginalID, discardedCleanedID string
 	if err := tx.QueryRow(ctx, `
 		DELETE FROM public.vehicle_group_agc_carousel_items
 		WHERE carousel_id = $1 AND position = 10
-		RETURNING media_asset_id
-	`, carouselID).Scan(&discardedAssetID); err != nil && !errors.Is(err, ds.ErrNoRows) {
+		RETURNING media_asset_id, original_media_asset_id, COALESCE(watermark_removed_media_asset_id, '')
+	`, carouselID).Scan(&discardedAssetID, &discardedOriginalID, &discardedCleanedID); err != nil && !errors.Is(err, ds.ErrNoRows) {
 		return nil, fmt.Errorf("discard AGC carousel photo in slot ten: %w", err)
 	}
 	if input.Position < 10 {
@@ -993,7 +1052,7 @@ func (s *VehicleGroupAGCCarouselService) ShiftRight(ctx context.Context, input m
 	if discardedAssetID != "" {
 		cleanupContext, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
-		s.tryDeleteAsset(cleanupContext, discardedAssetID)
+		s.tryDeleteAssets(cleanupContext, discardedAssetID, discardedOriginalID, discardedCleanedID)
 	}
 	return s.Detail(ctx, groupID)
 }

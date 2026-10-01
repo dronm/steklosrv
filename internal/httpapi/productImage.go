@@ -68,7 +68,7 @@ func productImageRoutes(api *webapp.Group) {
 		"/product-images/{imageID}/remove-watermarks",
 		webapp.WithName("productImage.removeWatermarks"),
 		webapp.WithPermission("productImage.removeWatermarks"),
-		webapp.WithTimeout(240 * time.Second),
+		webapp.WithTimeout(400*time.Second),
 		webapp.WithService("ProductImage", "RemoveWatermarksByImageID"),
 		webapp.WithBinder(webapp.PathValueBinder[string]("imageID")),
 	)

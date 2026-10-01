@@ -65,7 +65,7 @@ func TestProductBrandGlassPhotos(t *testing.T) {
 	if detail["is_acoustic"] != true || detail["bsz_manufactured"] != true || detail["photo_color"] != "green" {
 		t.Fatalf("partial update must preserve omitted color: %#v", detail)
 	}
-	c.DoJSON(t, http.MethodDelete, assetPath, nil, http.StatusBadRequest)
+	c.DoJSON(t, http.MethodDelete, assetPath, nil, http.StatusConflict)
 
 	params := mustCollectionParamsJSON(t, map[string]any{
 		"from": 0, "count": 100,

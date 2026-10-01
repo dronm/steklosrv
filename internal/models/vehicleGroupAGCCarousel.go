@@ -1,15 +1,21 @@
 package models
 
 type VehicleGroupAGCCarouselItem struct {
-	ID            int64  `json:"id"`
-	Position      int    `json:"position"`
-	MediaAssetID  string `json:"media_asset_id"`
-	ImageURL      string `json:"image_url"`
-	PreviewURL    string `json:"preview_url"`
-	MeaningCode   string `json:"meaning_code"`
-	MeaningSource string `json:"meaning_source"`
-	SourceIndex   int    `json:"source_index"`
-	SourceURL     string `json:"source_url"`
+	ID                           int64  `json:"id"`
+	Position                     int    `json:"position"`
+	MediaAssetID                 string `json:"media_asset_id"`
+	ImageURL                     string `json:"image_url"`
+	PreviewURL                   string `json:"preview_url"`
+	OriginalMediaAssetID         string `json:"original_media_asset_id"`
+	OriginalImageURL             string `json:"original_image_url"`
+	WatermarkRemovedMediaAssetID string `json:"watermark_removed_media_asset_id"`
+	WatermarkRemovedImageURL     string `json:"watermark_removed_image_url"`
+	WatermarksRemoved            bool   `json:"watermarks_removed"`
+	HasWatermarkRemovedImage     bool   `json:"has_watermark_removed_image"`
+	MeaningCode                  string `json:"meaning_code"`
+	MeaningSource                string `json:"meaning_source"`
+	SourceIndex                  int    `json:"source_index"`
+	SourceURL                    string `json:"source_url"`
 }
 
 type VehicleGroupAGCCarouselArticle struct {
@@ -52,4 +58,9 @@ type VehicleGroupAGCCarouselShiftRightRequest struct {
 	VehicleGroupID int   `json:"-"`
 	CarouselID     int64 `json:"carousel_id"`
 	Position       int   `json:"position"`
+}
+
+type VehicleGroupAGCCarouselImageRequest struct {
+	VehicleGroupID int   `json:"-"`
+	ItemID         int64 `json:"-"`
 }

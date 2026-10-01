@@ -56,19 +56,3 @@ Creation and editing use a standalone form. `MediaAssetUpload.vue` is shared wit
 ## Verification
 
 Model tests cover all six enum values, invalid and null colors, and the distinction between an omitted asset and explicit null. Service tests cover duplicate conflict conversion and optional media response URLs. `internal/apitest/product_brand_glass_photos_test.go` covers defaults, the exact uniqueness rule including the excluded BSZ flag, partial updates, photo clearing, list filtering and asset deletion protection against a running application with migration 149 applied.
-
-## Initial combinations from brand_photos.xlsx
-
-Migration `000150_product_brand_glass_photos_seed.up.sql`, applied after migration 149, imports the workbook's **327 combinations across 15 brand codes**. Each worksheet data row contains its own brand code; merged display headings such as NordGlass, Fuyao and Xinyi are not used for matching.
-
-Brands are matched by exact `product_brands.code` and `product_class_code_main = 'OEM'`, with one explicitly requested source-code mapping: workbook `Lemson` matches stored code `SL`. When multiple records qualify, one is selected: prefer the manufacturing type named `триплекс`, then the lowest brand ID. This resolves the two OEM AGC entries without duplicating their combinations. No brand-name lookup, alternate classes, case conversion or automatic brand creation are used.
-
-Run `docs/sql/product_brand_glass_photos_seed_preflight.sql` to inspect the actual database matches before applying the migration. It shows all 15 source codes, candidate records, the number of eligible OEM matches and the selected ID. The migration checks every source code before insertion and aborts the entire transaction with the missing codes if any exact OEM match is absent.
-
-The checked-in brand catalogue in migration 126 has no main-class OEM matches for **NG, BGW, BSG, KDM, XYG and SL (workbook Lemson)**. XYG has OEM only as its alternate class, and SL has main class ANL. The live catalogue may have changed; the preflight query reports its actual state. Resolve discrepancies in the catalogue or explicitly revise the import rule before retrying. Migration 150 does not change brand codes or classes.
-
-Color mappings are `чистое → clear`, `голубое → blue`, `зелёное → green`, `атерм. → athermal`, `серое → gray` and `бронзовое → bronze`. The acoustic, HUD and wire-heating flags are true for `акустик`, `проекция` and `ПО` respectively, otherwise false. BSZ `+` is true and `-` is false; the workbook has 62 BSZ combinations.
-
-The workbook contains no photographs. New entries have `media_asset_id = NULL` and `is_active = false`, with database-generated timestamps. Existing combinations are skipped using the exact five-column unique key; their photos, activity, BSZ values, IDs and timestamps remain unchanged. Reapplying the seed does not create duplicates.
-
-The down migration deliberately retains catalogue data, because entries may predate the import or receive photos and manual edits afterward. It does not attempt to delete business records by matching the workbook's option combinations.

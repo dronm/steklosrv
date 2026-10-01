@@ -3,6 +3,8 @@ package httpapi
 import (
 	"fmt"
 	"net/http"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/dronm/steklomarket/internal/models"
@@ -46,6 +48,42 @@ func vehicleGroupAGCCarouselRoutes(api *webapp.Group) {
 		webapp.WithService("VehicleGroupAGCCarousel", "ShiftRight"),
 		webapp.WithBinder(vehicleGroupAGCCarouselShiftRightBinder()),
 	)
+	api.POST(
+		"/vehicle-groups/{vehicleGroupID}/photos/carousel/items/{itemID}/remove-watermarks",
+		webapp.WithName("vehicleGroupAGCCarousel.removeWatermarks"),
+		webapp.WithPermission("vehicleGroup.update"),
+		webapp.WithTimeout(400*time.Second),
+		webapp.WithService("VehicleGroupAGCCarousel", "RemoveWatermarks"),
+		webapp.WithBinder(vehicleGroupAGCCarouselImageBinder()),
+	)
+	api.PATCH(
+		"/vehicle-groups/{vehicleGroupID}/photos/carousel/items/{itemID}/restore-original",
+		webapp.WithName("vehicleGroupAGCCarousel.restoreOriginal"),
+		webapp.WithPermission("vehicleGroup.update"),
+		webapp.WithService("VehicleGroupAGCCarousel", "RestoreOriginal"),
+		webapp.WithBinder(vehicleGroupAGCCarouselImageBinder()),
+	)
+	api.PATCH(
+		"/vehicle-groups/{vehicleGroupID}/photos/carousel/items/{itemID}/use-cleaned",
+		webapp.WithName("vehicleGroupAGCCarousel.useCleaned"),
+		webapp.WithPermission("vehicleGroup.update"),
+		webapp.WithService("VehicleGroupAGCCarousel", "UseCleaned"),
+		webapp.WithBinder(vehicleGroupAGCCarouselImageBinder()),
+	)
+}
+
+func vehicleGroupAGCCarouselImageBinder() webapp.Binder {
+	return func(r *http.Request) (any, error) {
+		groupID, err := vehicleGroupIDFromRequest(r)
+		if err != nil {
+			return nil, err
+		}
+		itemID, err := strconv.ParseInt(strings.TrimSpace(r.PathValue("itemID")), 10, 64)
+		if err != nil || itemID <= 0 {
+			return nil, fmt.Errorf("itemID path value must be a positive integer")
+		}
+		return models.VehicleGroupAGCCarouselImageRequest{VehicleGroupID: groupID, ItemID: itemID}, nil
+	}
 }
 
 func vehicleGroupAGCCarouselImportBinder() webapp.Binder {
