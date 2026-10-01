@@ -619,6 +619,9 @@ func (p *AGCParser) RetrieveItemImages(ctx context.Context, item *models.Product
 	var imageErrors []error
 
 	for i := range item.Images {
+		// A previous parser attempt may have recorded a path without a usable file.
+		// Only expose a file name after this attempt confirms the file is ready.
+		item.Images[i].FileName = ""
 		if ctx.Err() != nil {
 			return errors.Join(append(imageErrors, ctx.Err())...)
 		}
@@ -636,8 +639,6 @@ func (p *AGCParser) RetrieveItemImages(ctx context.Context, item *models.Product
 			))
 			continue
 		}
-		item.Images[i].FileName = fileName
-
 		unlock := p.imageFileLocks.Lock(fileName)
 		downloaded, err := p.retrieveItemImage(ctx, item.Images[i].Src, fileName)
 		unlock()
@@ -650,6 +651,7 @@ func (p *AGCParser) RetrieveItemImages(ctx context.Context, item *models.Product
 			))
 			continue
 		}
+		item.Images[i].FileName = fileName
 		if downloaded {
 			p.Stat.downloadedPics.Add(1)
 		}

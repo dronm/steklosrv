@@ -3,51 +3,29 @@
 package apitest
 
 import (
+	"fmt"
 	"net/http"
 	"net/url"
-	"reflect"
-	"strings"
 	"testing"
 )
 
-func TestMediaBankCategoryAutocomplete(t *testing.T) {
+func TestMediaBankEntryCategoryCatalogue(t *testing.T) {
 	c := NewClient(t)
 	c.Login(t)
-
-	asset := c.DoMultipartFile(t, http.MethodPost, "/api/media-assets", "file",
-		writeAPIProductImageTestPNG(t), map[string]string{
-			"name": "Category autocomplete test image", "is_active": "true",
-		}, http.StatusCreated)
-	assetID := StringFromJSON(t, asset, "id")
-	t.Cleanup(func() { c.DeleteIgnore(t, "/api/media-assets/"+assetID) })
-
-	prefix := "photo_category_" + assetID
-	want := []any{prefix + "_a", prefix + "_b"}
-	for i, category := range []string{prefix + "_a", prefix + "_a", prefix + "_b"} {
-		code := "category_option_" + string(rune('a'+i)) + "_" + assetID
-		path := "/api/media-bank-entries/" + code
-		c.DoJSON(t, http.MethodPost, "/api/media-bank-entries", map[string]any{
-			"code":           code,
-			"name":           "Test photo category",
-			"category_code":  category,
-			"media_asset_id": assetID,
-			"is_active":      i != 2,
-		}, http.StatusCreated)
-		t.Cleanup(func() { c.DeleteIgnore(t, path) })
+	category := c.DoJSON(t, http.MethodPost, "/api/media-bank-entry-categories", map[string]any{
+		"code": "category_catalogue_test", "name": "Категория для проверки",
+	}, http.StatusCreated)
+	id := IntFromJSON(t, category, "id")
+	path := fmt.Sprintf("/api/media-bank-entry-categories/%d", id)
+	t.Cleanup(func() { c.DeleteIgnore(t, path) })
+	c.DoJSON(t, http.MethodPatch, path, map[string]any{"name": "Новое название"}, http.StatusOK)
+	detail := c.DoJSON(t, http.MethodGet, path, nil, http.StatusOK)
+	if StringFromJSON(t, detail, "name") != "Новое название" {
+		t.Fatalf("category name was not updated: %#v", detail)
 	}
-
-	actual := c.DoJSONArray(t, http.MethodGet,
-		"/api/media-bank-categories?q="+url.QueryEscape(strings.ToUpper(prefix)), nil, http.StatusOK)
-	if !reflect.DeepEqual(actual, want) {
-		t.Fatalf("category autocomplete = %#v, want %#v", actual, want)
-	}
-
-	// A typed percent sign must be treated as a literal, not as a LIKE wildcard.
-	actual = c.DoJSONArray(t, http.MethodGet,
-		"/api/media-bank-categories?q="+url.QueryEscape(prefix+"_%"), nil, http.StatusOK)
-	if len(actual) != 0 {
-		t.Fatalf("category autocomplete with a literal percent = %#v, want no results", actual)
-	}
+	c.DoJSON(t, http.MethodPatch, path, map[string]any{"code": "Invalid"}, http.StatusBadRequest)
+	c.DoJSON(t, http.MethodDelete, path, nil, http.StatusOK)
+	c.DoJSON(t, http.MethodGet, path, nil, http.StatusNotFound)
 }
 
 func TestMediaBankEntryResolvesReusableAsset(t *testing.T) {
@@ -63,25 +41,38 @@ func TestMediaBankEntryResolvesReusableAsset(t *testing.T) {
 	assetPath := "/api/media-assets/" + assetID
 	t.Cleanup(func() { c.DeleteIgnore(t, assetPath) })
 
+	category := c.DoJSON(t, http.MethodPost, "/api/media-bank-entry-categories", map[string]any{
+		"code": "certificate_" + assetID, "name": "Сертификаты",
+	}, http.StatusCreated)
+	categoryID := IntFromJSON(t, category, "id")
+	categoryPath := fmt.Sprintf("/api/media-bank-entry-categories/%d", categoryID)
+	t.Cleanup(func() { c.DeleteIgnore(t, categoryPath) })
 	code := "certificate_cups_2026_a3_landscape_" + assetID
 	path := "/api/media-bank-entries/" + code
 	created := c.DoJSON(t, http.MethodPost, "/api/media-bank-entries", map[string]any{
-		"code":               code,
-		"name":               "Сертификат (2026) на фоне кубков",
-		"description":        "Горизонтальная версия",
-		"category_code":      "certificate",
-		"media_asset_id":     assetID,
-		"subject_year":       2026,
-		"layout_orientation": "landscape",
-		"format_label":       "A3",
-		"is_active":          true,
+		"code":                         code,
+		"name":                         "Сертификат (2026) на фоне кубков",
+		"description":                  "Горизонтальная версия",
+		"media_bank_entry_category_id": categoryID,
+		"media_asset_id":               assetID,
+		"subject_year":                 2026,
+		"layout_orientation":           "landscape",
+		"format_label":                 "A3",
+		"is_active":                    true,
 	}, http.StatusCreated)
 	if got := StringFromJSON(t, created, "code"); got != code {
 		t.Fatalf("created photo-bank entry code = %q, want %q: %#v", got, code, created)
 	}
 	t.Cleanup(func() { c.DeleteIgnore(t, path) })
 
+	c.DoJSON(t, http.MethodDelete, categoryPath, nil, http.StatusConflict)
 	detail := c.DoJSON(t, http.MethodGet, path, nil, http.StatusOK)
+	if IntFromJSON(t, detail, "media_bank_entry_category_id") != categoryID {
+		t.Fatalf("wrong category: %#v", detail)
+	}
+	if StringFromJSON(t, detail, "category_name") != "Сертификаты" {
+		t.Fatalf("wrong category name: %#v", detail)
+	}
 	if StringFromJSON(t, detail, "media_asset_id") != assetID {
 		t.Fatalf("photo-bank entry points at another asset: %#v", detail)
 	}
@@ -95,7 +86,7 @@ func TestMediaBankEntryResolvesReusableAsset(t *testing.T) {
 	params := mustCollectionParamsJSON(t, map[string]any{
 		"from": 0, "count": 10,
 		"filter": []any{map[string]any{"f": map[string]any{
-			"category_code": map[string]any{"o": "e", "v": "certificate"},
+			"media_bank_entry_category_id": map[string]any{"o": "e", "v": categoryID},
 		}}},
 	})
 	list := c.DoJSON(t, http.MethodGet,

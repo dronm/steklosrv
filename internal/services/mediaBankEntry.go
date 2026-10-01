@@ -193,45 +193,6 @@ func (s *MediaBankEntryService) List(
 	return wmodels.CollectionResponse[*models.MediaBankEntryResponse]{Rows: rows, Agg: total}, nil
 }
 
-// Categories suggests previously used codes, including codes from inactive entries.
-// New categories can still be entered directly when creating or editing an entry.
-func (s *MediaBankEntryService) Categories(ctx context.Context, prefix string) ([]string, error) {
-	if err := s.requireReady(); err != nil {
-		return nil, err
-	}
-
-	conn, connID, err := s.DB.GetPrimary(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("get database connection for media bank categories: %w", err)
-	}
-	defer s.DB.Release(conn, connID)
-
-	rows, err := conn.Conn().Query(ctx, `
-		SELECT DISTINCT category_code
-		FROM public.media_bank_entries
-		WHERE starts_with(category_code, lower($1::text))
-		ORDER BY category_code
-		LIMIT 30
-	`, strings.TrimSpace(prefix))
-	if err != nil {
-		return nil, fmt.Errorf("fetch media bank categories: %w", err)
-	}
-	defer rows.Close()
-
-	categories := make([]string, 0)
-	for rows.Next() {
-		var category string
-		if err := rows.Scan(&category); err != nil {
-			return nil, fmt.Errorf("scan media bank category: %w", err)
-		}
-		categories = append(categories, category)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate media bank categories: %w", err)
-	}
-	return categories, nil
-}
-
 func (s *MediaBankEntryService) checkMediaAsset(ctx context.Context, id string) error {
 	conn, connID, err := s.DB.GetPrimary(ctx)
 	if err != nil {
@@ -253,24 +214,26 @@ func (s *MediaBankEntryService) checkMediaAsset(ctx context.Context, id string) 
 
 func (s *MediaBankEntryService) toResponse(entry *models.MediaBankEntryList) *models.MediaBankEntryResponse {
 	result := &models.MediaBankEntryResponse{
-		Code:               entry.Code,
-		Name:               entry.Name,
-		Description:        entry.Description,
-		CategoryCode:       entry.CategoryCode,
-		MediaAssetID:       entry.MediaAssetID,
-		SubjectYear:        entry.SubjectYear,
-		LayoutOrientation:  entry.LayoutOrientation,
-		FormatLabel:        entry.FormatLabel,
-		IsActive:           entry.IsActive,
-		CreatedAt:          entry.CreatedAt,
-		UpdatedAt:          entry.UpdatedAt,
-		MediaAssetName:     entry.MediaAssetName,
-		OriginalName:       entry.OriginalName,
-		StoredURL:          s.publicURL(entry.StoredPath),
-		ContentType:        entry.ContentType,
-		Width:              entry.Width,
-		Height:             entry.Height,
-		MediaAssetIsActive: entry.MediaAssetIsActive,
+		Code:                     entry.Code,
+		Name:                     entry.Name,
+		Description:              entry.Description,
+		CategoryCode:             entry.CategoryCode,
+		CategoryName:             entry.CategoryName,
+		MediaBankEntryCategoryID: entry.MediaBankEntryCategoryID,
+		MediaAssetID:             entry.MediaAssetID,
+		SubjectYear:              entry.SubjectYear,
+		LayoutOrientation:        entry.LayoutOrientation,
+		FormatLabel:              entry.FormatLabel,
+		IsActive:                 entry.IsActive,
+		CreatedAt:                entry.CreatedAt,
+		UpdatedAt:                entry.UpdatedAt,
+		MediaAssetName:           entry.MediaAssetName,
+		OriginalName:             entry.OriginalName,
+		StoredURL:                s.publicURL(entry.StoredPath),
+		ContentType:              entry.ContentType,
+		Width:                    entry.Width,
+		Height:                   entry.Height,
+		MediaAssetIsActive:       entry.MediaAssetIsActive,
 	}
 	if entry.PreviewPath != nil {
 		result.PreviewURL = s.publicURL(*entry.PreviewPath)
@@ -295,10 +258,9 @@ func validateMediaBankEntry(entry *models.MediaBankEntryCreate) error {
 		return webapp.BadRequest("name is required", nil)
 	}
 	entry.Description = strings.TrimSpace(entry.Description)
-	if err := validateMediaBankCode(entry.CategoryCode, "category_code"); err != nil {
-		return err
+	if entry.MediaBankEntryCategoryID <= 0 {
+		return webapp.BadRequest("media_bank_entry_category_id is required", nil)
 	}
-	entry.CategoryCode = strings.TrimSpace(entry.CategoryCode)
 	entry.MediaAssetID = strings.TrimSpace(entry.MediaAssetID)
 	if entry.MediaAssetID == "" {
 		return webapp.BadRequest("media_asset_id is required", nil)
@@ -324,11 +286,8 @@ func validateMediaBankEntryPatch(input *modelbind.ModelInput[*models.MediaBankEn
 	if input.IsPresent("description") {
 		entry.Description = strings.TrimSpace(entry.Description)
 	}
-	if input.IsPresent("category_code") {
-		if err := validateMediaBankCode(entry.CategoryCode, "category_code"); err != nil {
-			return err
-		}
-		entry.CategoryCode = strings.TrimSpace(entry.CategoryCode)
+	if input.IsPresent("media_bank_entry_category_id") && entry.MediaBankEntryCategoryID <= 0 {
+		return webapp.BadRequest("media_bank_entry_category_id is required", nil)
 	}
 	if input.IsPresent("media_asset_id") {
 		entry.MediaAssetID = strings.TrimSpace(entry.MediaAssetID)

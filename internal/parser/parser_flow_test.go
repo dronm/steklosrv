@@ -265,6 +265,53 @@ func TestRetrieveItemImagesContinuesAfterIndividualImageError(t *testing.T) {
 	}
 }
 
+func TestRetrieveItemImagesClearsFailedDownloadFileName(t *testing.T) {
+	t.Parallel()
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/images/missing.jpg" {
+			http.Error(w, "unavailable", http.StatusNotFound)
+			return
+		}
+		_, _ = w.Write([]byte("image-data"))
+	}))
+	defer server.Close()
+
+	dir := t.TempDir()
+	item := models.ProductAgcAttrs{
+		AGCCode: "AGC-4",
+		Images: []models.ProductAgcItemImage{
+			{Src: "images/missing.jpg", FileName: filepath.Join(dir, "stale.jpg")},
+			{Src: "images/present.jpg"},
+		},
+	}
+	if err := NewAGCParser(server.URL, 5, "").RetrieveItemImages(context.Background(), &item, dir); err == nil {
+		t.Fatal("RetrieveItemImages() error = nil, want missing image error")
+	}
+	if item.Images[0].FileName != "" {
+		t.Fatalf("failed image file name = %q, want empty", item.Images[0].FileName)
+	}
+	if item.Images[1].FileName == "" {
+		t.Fatal("downloaded image file name is empty")
+	}
+	if _, err := os.Stat(item.Images[1].FileName); err != nil {
+		t.Fatalf("downloaded image unavailable: %v", err)
+	}
+	encoded, err := json.Marshal(item)
+	if err != nil {
+		t.Fatalf("marshal product attrs: %v", err)
+	}
+	var stored struct {
+		Images []models.ProductAgcItemImage `json:"image"`
+	}
+	if err := json.Unmarshal(encoded, &stored); err != nil {
+		t.Fatalf("decode product attrs: %v", err)
+	}
+	if len(stored.Images) != 2 || stored.Images[0].FileName != "" || stored.Images[1].FileName == "" {
+		t.Fatalf("stored image file names = %+v", stored.Images)
+	}
+}
+
 func TestRetrieveItemImagesDeduplicatesConcurrentDownloads(t *testing.T) {
 	t.Parallel()
 

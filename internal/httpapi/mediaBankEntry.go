@@ -2,23 +2,12 @@ package httpapi
 
 import (
 	"net/http"
-	"strings"
 
 	"github.com/dronm/steklomarket/internal/models"
 	"github.com/dronm/webapp"
 )
 
 func mediaBankEntryRoutes(api *webapp.Group) {
-	api.GET(
-		"/media-bank-categories",
-		webapp.WithName("mediaBankEntry.categories"),
-		webapp.WithPermission("mediaBankEntry.list"),
-		webapp.WithService("MediaBankEntry", "Categories"),
-		webapp.WithBinder(func(r *http.Request) (any, error) {
-			return strings.TrimSpace(r.URL.Query().Get("q")), nil
-		}),
-	)
-
 	api.POST(
 		"/media-bank-entries",
 		webapp.WithName("mediaBankEntry.create"),

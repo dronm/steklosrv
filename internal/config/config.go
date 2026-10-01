@@ -86,6 +86,16 @@ type ProductImagesConfig struct {
 	AllowedContentTypes []string                           `json:"allowed_content_types"`
 	Preview             ProductImagePreviewConfig          `json:"preview"`
 	RemoveWatermarks    ProductImageRemoveWatermarksConfig `json:"remove_watermarks"`
+	VehicleGroupPhotos  VehicleGroupPhotosConfig           `json:"vehicle_group_photos"`
+}
+
+// VehicleGroupPhotosConfig assigns permanent photo-bank codes to the three
+// vehicle-group photo workflows. Empty values use the documented defaults.
+type VehicleGroupPhotosConfig struct {
+	ComparisonCode            string `json:"comparison_code"`
+	PackagingCategory         string `json:"packaging_category"`
+	CertificateVerticalCode   string `json:"certificate_vertical_code"`
+	CertificateHorizontalCode string `json:"certificate_horizontal_code"`
 }
 
 type ProductImagePreviewConfig struct {
@@ -168,7 +178,7 @@ func defaultConfig() Config {
 			ReadTimeout:    "15s",
 			WriteTimeout:   "15s",
 			IdleTimeout:    "60s",
-			RequestTimeout: "30s",
+			RequestTimeout: "120s",
 		},
 		CORS: CORSConfig{
 			AllowedOrigins: []string{"http://localhost:3000"},

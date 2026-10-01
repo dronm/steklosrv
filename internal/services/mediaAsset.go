@@ -386,6 +386,22 @@ func (s *MediaAssetService) Delete(ctx context.Context, id string) (wmodels.Rows
 			map[string]any{"id": id},
 		)
 	}
+	if err := conn.QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM public.vehicle_group_photo_slots WHERE media_asset_id = $1
+			UNION ALL
+			SELECT 1 FROM public.vehicle_group_certificate_photos WHERE media_asset_id = $1
+			UNION ALL
+			SELECT 1 FROM public.vehicle_group_agc_carousel_items WHERE media_asset_id = $1
+		)`, id).Scan(&used); err != nil {
+		return wmodels.RowsAffectedResponse{}, fmt.Errorf("check vehicle group photo asset usage: %w", err)
+	}
+	if used {
+		return wmodels.RowsAffectedResponse{}, webapp.BadRequest(
+			"media asset is used by a vehicle group photo",
+			map[string]any{"id": id},
+		)
+	}
 
 	cmdTag, err := conn.Exec(ctx, `DELETE FROM public.media_assets WHERE id = $1`, id)
 	if err != nil {

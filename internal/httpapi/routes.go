@@ -49,6 +49,8 @@ func BuildRoutes() []webapp.Route {
 	vehicleGroupBodyRoutes(&api)
 	vehicleGroupVariantTwinRoutes(&api)
 	vehicleGroupGlassRoutes(&api)
+	vehicleGroupPhotoRoutes(&api)
+	vehicleGroupAGCCarouselRoutes(&api)
 	vehicleGroupProductDistributionRoutes(&api)
 
 	productBrandRoutes(&api)
@@ -81,6 +83,7 @@ func BuildRoutes() []webapp.Route {
 	productOfferRoutes(&api)
 	mediaAssetRoutes(&api)
 	mediaBankEntryRoutes(&api)
+	mediaBankEntryCategoryRoutes(&api)
 	mediaSetRoutes(&api)
 	mediaSetItemRoutes(&api)
 	productVehicleGroupRoutes(&api)

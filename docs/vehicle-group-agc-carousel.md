@@ -1,0 +1,27 @@
+# AGC carousel for vehicle groups
+
+Migrations `000146` and `000147` add carousels for AGC photos to the vehicle group Photos tab. Each imported carousel belongs to `(vehicle_group_id, agc_code)`, regardless of product binding. Each import copies up to ten files from the AGC parser's local image directory to managed `media_assets`. Neither a unified `products` row nor a `product_vehicle_groups` binding is required. The parser's `products_agc.attrs.image` array supplies image order, URL, and downloaded file path. The user can enter an exact `products_agc.agc_code` or an unambiguous AGC `products.article_num`; an exact source code takes precedence.
+
+Migration `000147` moves existing binding-based imports into group/source-keyed rows without changing their item IDs, asset IDs, positions, meaning codes, meaning sources, source URLs, or import timestamps. It preserves the old selected binding column as a rollback shadow; the new selected carousel ID is set only for already imported carousels. An old selection with no imported photos remains available in the shadow column. Rollback refuses to run while a carousel has no surviving original binding, so it cannot silently delete unbound imports.
+
+Endpoints use `vehicleGroup.detail` to read and `vehicleGroup.update` to mutate:
+
+| Method | Path | Body |
+| --- | --- | --- |
+| GET | `/api/vehicle-groups/{id}/photos/carousel` | — |
+| POST | `/api/vehicle-groups/{id}/photos/carousel/import` | `{"article":"..."}` |
+| PATCH | `/api/vehicle-groups/{id}/photos/carousel/selection` | `{"carousel_id":123}` |
+| PATCH | `/api/vehicle-groups/{id}/photos/carousel/items` | `{"carousel_id":123,"items":[{"id":1,"position":10,"meaning_code":"F"}]}`; `items` must include **every** saved photo in that carousel |
+| PATCH | `/api/vehicle-groups/{id}/photos/carousel/items/shift-right` | `{"carousel_id":123,"position":3}`; shift the occupied box at position 3 and every later occupied box right one place |
+
+Every response has `vehicle_group_id`, `selected_carousel_id` (0 if none), and `carousels`. Each carousel has `id`, `product_id` (0 when no processed product exists), `article`, `agc_code`, and `items`. Imported photos remain visible even if the product or binding later disappears. Each item has `id`, `position`, `media_asset_id`, `image_url`, `preview_url`, `meaning_code`, `meaning_source`, `source_index`, and `source_url`. Import selects that carousel. The article displayed is the unified product's `article_num` if available, otherwise its AGC source code.
+
+The first three source photos receive `F`, `R`, `O`. Subsequent meanings consume photos in order: `A` for a known antenna feature, `OK` for camera heating, `OSH` for wiper heating, `PO1/PO2` for full heating, and `M1/M2/M3` when the unified product has a definite effective `moulding_type`. If no unified product exists, only `F/R/O` are assigned automatically. Inapplicable identifiers leave no gaps. Remaining photos have an empty meaning for manual classification. `F1/F2` are available manually because the parsed model cannot reliably identify other fittings. Classification uses source order and product attributes; it does not inspect the image pixels.
+
+On repeated import, matching source URLs retain their manually chosen meanings (including an empty meaning) and exact box positions. New photos occupy the first available positions. Images no longer present at the source are removed. Automatically assigned meanings are recalculated. If a manual meaning occupies a code, a colliding automatic meaning is blank. The import processes at most ten images. It checks all source files, stages managed copies, then replaces the carousel and selected ID in one database transaction. A failed import preserves the previous saved items and removes the staged assets. Replaced assets are deleted after commit when unreferenced. A deleted group cascades its carousel rows but does not automatically garbage collect its assets.
+
+`PATCH .../items` permits distinct positions from 1 through 10, including sparse layouts after a drag into an empty box. Nonempty meaning codes must be unique per carousel. A drag preserves the existing meaning source; changing a code marks it as manual.
+
+`PATCH .../items/shift-right` requires an occupied starting box. It leaves that box empty, moves each photo at or after that position one box right while preserving its meaning, and removes the photo formerly in box 10 if present. The shift and removal commit together. After commit, the service attempts to delete the removed asset if no other reference uses it. Reimporting the AGC article may bring that source photo back.
+
+The AGC parser downloads photos to `agc.imageDir`. If a recorded file is missing when the user imports an article, the import fetches the missing image from the configured AGC host into its own `agc.imageDir`, then copies it to managed `media_assets`. This handles existing rows with stale `file_name` values and API instances without the parser's local cache, provided the instance can reach AGC and its configured credentials work. The parser now records `file_name` only after a successful download or verification of a cached file. The import still needs writable `agc.imageDir`, `product_images` storage, and a preview processor. A SQL query against `attrs.image` can list candidate articles and recorded paths, but cannot confirm that the corresponding files exist on the API host.
