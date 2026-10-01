@@ -54,6 +54,7 @@ func BuildRoutes() []webapp.Route {
 	vehicleGroupProductDistributionRoutes(&api)
 
 	productBrandRoutes(&api)
+	productBrandGlassPhotoRoutes(&api)
 	productBrandGroupRoutes(&api)
 	cameraCalibrationResolutionRuleRoutes(&api)
 	productClassRoutes(&api)

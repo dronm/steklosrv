@@ -402,6 +402,18 @@ func (s *MediaAssetService) Delete(ctx context.Context, id string) (wmodels.Rows
 			map[string]any{"id": id},
 		)
 	}
+	if err := conn.QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM public.product_brand_glass_photos WHERE media_asset_id = $1
+		)`, id).Scan(&used); err != nil {
+		return wmodels.RowsAffectedResponse{}, fmt.Errorf("check product brand glass photo asset usage: %w", err)
+	}
+	if used {
+		return wmodels.RowsAffectedResponse{}, webapp.BadRequest(
+			"Медиафайл используется в фото бренда производителя стекла",
+			map[string]any{"id": id},
+		)
+	}
 
 	cmdTag, err := conn.Exec(ctx, `DELETE FROM public.media_assets WHERE id = $1`, id)
 	if err != nil {

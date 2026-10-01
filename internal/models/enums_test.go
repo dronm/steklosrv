@@ -31,6 +31,7 @@ func TestRegisterModelbindEnums(t *testing.T) {
 		ModelbindEnumGlassFeatureSummarySection:         GlassFeatureSummarySectionValues(),
 		ModelbindEnumGlassFeatureParameterValueType:     GlassFeatureParameterValueTypeValues(),
 		ModelbindEnumProductFeatureParameterValueSource: ProductFeatureParameterValueSourceValues(),
+		ModelbindEnumPhotoColor:                         PhotoColorValues(),
 	}
 
 	for enumID, expected := range tests {

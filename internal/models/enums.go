@@ -14,6 +14,7 @@ const (
 	ModelbindEnumGlassFeatureSummarySection         = "glass_feature_summary_section"
 	ModelbindEnumGlassFeatureParameterValueType     = "glass_feature_parameter_value_type"
 	ModelbindEnumProductFeatureParameterValueSource = "product_feature_parameter_value_source"
+	ModelbindEnumPhotoColor                         = "photo_color"
 )
 
 // RegisterModelbindEnums registers every application enum before model metadata
@@ -34,4 +35,5 @@ func RegisterModelbindEnums() {
 	metadata.Enums[ModelbindEnumGlassFeatureSummarySection] = GlassFeatureSummarySectionValues()
 	metadata.Enums[ModelbindEnumGlassFeatureParameterValueType] = GlassFeatureParameterValueTypeValues()
 	metadata.Enums[ModelbindEnumProductFeatureParameterValueSource] = ProductFeatureParameterValueSourceValues()
+	metadata.Enums[ModelbindEnumPhotoColor] = PhotoColorValues()
 }
