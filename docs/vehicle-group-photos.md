@@ -1,5 +1,7 @@
 # Vehicle group photos
 
+For the subgroup sections **ГЛАВНОЕ ФОТО**, **ФОТО АВТО (справочник)** and **ФОТО АВТО (клиенты)**, see [subgroup photo rendering](vehicle-group-subgroup-rendering.md). Those sections use their own photo-bank template references and Python renderers.
+
 Migration `000145_vehicle_group_photos` adds three saved photo slots to each vehicle group. The **comparison** and **packaging** slots belong to the group. The **certificate** slot belongs to each individual row in `product_vehicle_groups`, so a group with multiple articles keeps a separate result for each article. The `logo` checkbox is stored as a group setting only; it does not currently modify images.
 
 The photo bank must contain active entries with active image assets before processing:

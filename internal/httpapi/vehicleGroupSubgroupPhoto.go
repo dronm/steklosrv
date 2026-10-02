@@ -5,6 +5,8 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
+	"time"
 
 	"github.com/dronm/steklomarket/internal/services"
 	"github.com/dronm/webapp"
@@ -16,7 +18,7 @@ func vehicleGroupSubgroupPhotoRoutes(api *webapp.Group) {
 		webapp.WithService("VehicleGroupPhoto", "Subgroups"), webapp.WithBinder(webapp.PathValueBinder[int]("vehicleGroupID")))
 	api.POST("/vehicle-groups/{vehicleGroupID}/photos/subgroups/{variantID}/{slot}/process",
 		webapp.WithName("vehicleGroupPhoto.subgroupProcess"), webapp.WithPermission("vehicleGroup.update"),
-		webapp.WithService("VehicleGroupPhoto", "SubgroupProcess"), webapp.WithBinder(vehicleGroupSubgroupPhotoBinder(true)))
+		webapp.WithTimeout(400*time.Second), webapp.WithService("VehicleGroupPhoto", "SubgroupProcess"), webapp.WithBinder(vehicleGroupSubgroupPhotoBinder(true)))
 	api.DELETE("/vehicle-groups/{vehicleGroupID}/photos/subgroups/{variantID}/{slot}",
 		webapp.WithName("vehicleGroupPhoto.subgroupDelete"), webapp.WithPermission("vehicleGroup.update"),
 		webapp.WithService("VehicleGroupPhoto", "SubgroupDelete"), webapp.WithBinder(vehicleGroupSubgroupPhotoBinder(false)))
@@ -47,9 +49,8 @@ func vehicleGroupSubgroupPhotoBinder(process bool) webapp.Binder {
 		if err := json.Unmarshal([]byte(r.FormValue("texts")), &input.Texts); err != nil || len(input.Texts) != 5 {
 			return nil, webapp.BadRequest("five photo text fields are required", nil)
 		}
-		input.Logo, err = strconv.ParseBool(r.FormValue("logo"))
-		if err != nil {
-			return nil, webapp.BadRequest("logo must be boolean", nil)
+		if code := strings.TrimSpace(r.FormValue("template_code")); code != "" {
+			input.TemplateCode = &code
 		}
 		if raw := r.FormValue("source_item_id"); raw != "" {
 			input.SourceItemID, err = strconv.ParseInt(raw, 10, 64)

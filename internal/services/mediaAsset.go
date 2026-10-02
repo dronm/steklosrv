@@ -21,6 +21,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/dronm/ds/v4"
 	"github.com/dronm/modelbind"
@@ -28,6 +29,7 @@ import (
 	"github.com/dronm/steklomarket/internal/apperrors"
 	"github.com/dronm/steklomarket/internal/config"
 	"github.com/dronm/steklomarket/internal/models"
+	"github.com/dronm/steklomarket/pkg/photocompose"
 
 	"github.com/dronm/session"
 	"github.com/dronm/webapp"
@@ -125,6 +127,7 @@ func (s *MediaAssetService) UploadFile(ctx context.Context, input MediaAssetUplo
 		return nil, fmt.Errorf("marshal media asset metadata: %w", err)
 	}
 
+	var createdAt, updatedAt time.Time
 	err = func() error {
 		poolConn, connID, err := s.DB.GetPrimary(ctx)
 		if err != nil {
@@ -132,7 +135,7 @@ func (s *MediaAssetService) UploadFile(ctx context.Context, input MediaAssetUplo
 		}
 		defer s.DB.Release(poolConn, connID)
 
-		_, err = poolConn.Conn().Exec(ctx, `
+		err = poolConn.Conn().QueryRow(ctx, `
 			INSERT INTO public.media_assets (
 				id,
 				name,
@@ -151,7 +154,7 @@ func (s *MediaAssetService) UploadFile(ctx context.Context, input MediaAssetUplo
 			VALUES (
 				$1, $2, $3, $4, $5, NULLIF($6, ''), $7, $8,
 				$9, $10, $11, $12::jsonb, $13
-			)`,
+			) RETURNING created_at, updated_at`,
 			id,
 			name,
 			strings.TrimSpace(input.Description),
@@ -165,7 +168,7 @@ func (s *MediaAssetService) UploadFile(ctx context.Context, input MediaAssetUplo
 			fileData.ChecksumSHA256,
 			metadataJSON,
 			input.IsActive,
-		)
+		).Scan(&createdAt, &updatedAt)
 
 		return err
 	}()
@@ -174,7 +177,21 @@ func (s *MediaAssetService) UploadFile(ctx context.Context, input MediaAssetUplo
 	}
 
 	cleanup = false
-	return s.Detail(ctx, id)
+	// Build the response from the committed insert. A separate Detail query
+	// could fail on request cancellation after commit and hide the new id
+	// from callers that must clean up an unsuccessful composed-photo save.
+	var previewPath *string
+	if fileData.PreviewPath != "" {
+		previewPath = &fileData.PreviewPath
+	}
+	return s.assetFromRecord(&models.MediaAssetRecord{
+		ID: id, Name: name, Description: strings.TrimSpace(input.Description),
+		OriginalName: strings.TrimSpace(input.FileName), StoredPath: fileData.StoredPath,
+		PreviewPath: previewPath, ContentType: fileData.ContentType,
+		SizeBytes: fileData.SizeBytes, Width: fileData.Width, Height: fileData.Height,
+		ChecksumSHA256: fileData.ChecksumSHA256, Metadata: metadata, IsActive: input.IsActive,
+		CreatedAt: createdAt, UpdatedAt: updatedAt,
+	}), nil
 }
 
 func (s *MediaAssetService) ReplaceFile(ctx context.Context, input MediaAssetReplaceFileInput) (*models.MediaAsset, error) {
@@ -725,7 +742,20 @@ func mediaAssetImageSize(filePath string) (*int, *int) {
 
 	cfg, _, err := image.DecodeConfig(file)
 	if err != nil {
-		return nil, nil
+		// The standard library does not decode WebP. Read bounded WebP
+		// dimensions using the same container validator as photo composition.
+		if _, err := file.Seek(0, io.SeekStart); err != nil {
+			return nil, nil
+		}
+		data, err := io.ReadAll(io.LimitReader(file, photocompose.MaxFileBytes+1))
+		if err != nil || int64(len(data)) > photocompose.MaxFileBytes {
+			return nil, nil
+		}
+		width, height, err := photocompose.WebPSize(data)
+		if err != nil {
+			return nil, nil
+		}
+		return &width, &height
 	}
 
 	width := cfg.Width

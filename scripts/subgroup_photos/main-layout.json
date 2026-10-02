@@ -1,0 +1,25 @@
+{
+	"version": 1,
+	"canvas": { "width": 1200, "height": 1600 },
+	"subject": { "x": 100, "y": 445, "width": 1000, "height": 630 },
+	"title": {
+		"x": 70, "y": 70, "width": 1060, "height": 310,
+		"font": "fonts/DejaVuSans.ttf", "min_font": 44, "max_font": 165, "line_spacing": -40,
+		"max_lines": 2, "align": "center", "color": "rgba(255,255,255,0.22)", "outline": true
+	},
+	"vehicle": {
+		"x": 230, "y": 600, "width": 740, "height": 210,
+		"font": "fonts/DejaVuSans-Bold.ttf", "min_font": 34, "max_font": 88,
+		"max_lines": 3, "align": "center", "color": "#04618a"
+	},
+	"russian": {
+		"x": 230, "y": 815, "width": 740, "height": 70,
+		"font": "fonts/DejaVuSans-Bold.ttf", "min_font": 22, "max_font": 43,
+		"max_lines": 2, "align": "center", "color": "#8a9090"
+	},
+	"options": {
+		"x": 350, "y": 1350, "width": 775, "height": 195,
+		"font": "fonts/DejaVuSans.ttf", "min_font": 28, "max_font": 56,
+		"max_lines": 5, "align": "east", "color": "white"
+	}
+}

@@ -32,3 +32,23 @@ func TestWatermarkMethodTimeoutUsesMethodTimeout(t *testing.T) {
 		t.Fatal("expected invalid method timeout to fail")
 	}
 }
+
+func TestSubgroupPhotoRenderingTimeout(t *testing.T) {
+	config := defaultConfig().ProductImages.VehicleGroupPhotos.SubgroupRendering
+	if config.PythonPath != "python3" || config.ScriptsDir != "scripts/subgroup_photos" {
+		t.Fatalf("unexpected renderer defaults: %+v", config)
+	}
+	for _, raw := range []string{"", "120s"} {
+		config.Timeout = raw
+		duration, err := config.TimeoutDuration()
+		if err != nil || duration != 120*time.Second {
+			t.Fatalf("timeout=%q duration=%s err=%v", raw, duration, err)
+		}
+	}
+	for _, raw := range []string{"invalid", "-1s", "0s"} {
+		config.Timeout = raw
+		if _, err := config.TimeoutDuration(); err == nil {
+			t.Fatalf("accepted invalid timeout %q", raw)
+		}
+	}
+}

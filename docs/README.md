@@ -22,6 +22,7 @@ This directory contains implementation-oriented documentation for the backend.
 
 1. [Vehicle brand and model editing](vehicle-brand-editing.md) — canonical country references, VehicleBrand form bindings, and the embedded VehicleModel collection.
 2. [Vehicle-group body analogues](vehicle-group-body-analogues.md) — server-calculated subgroup analogue footers and expanded vehicle descriptions for the **Кузова** tab.
+3. [Vehicle-group subgroup photo rendering](vehicle-group-subgroup-rendering.md) — photo-bank templates, main-photo text layout, configurable car-photo frames and Python deployment.
 
 ## Mental model
 

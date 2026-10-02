@@ -3,14 +3,15 @@ package models
 import "time"
 
 type VehicleGroupSubgroupPhoto struct {
-	VariantID    int       `json:"variant_id"`
-	Slot         string    `json:"slot"`
-	MediaAssetID string    `json:"media_asset_id"`
-	ImageURL     string    `json:"image_url"`
-	PreviewURL   string    `json:"preview_url"`
-	Texts        []string  `json:"texts"`
-	Logo         bool      `json:"logo"`
-	GeneratedAt  time.Time `json:"generated_at"`
+	VariantID    int                     `json:"variant_id"`
+	Slot         string                  `json:"slot"`
+	MediaAssetID string                  `json:"media_asset_id"`
+	ImageURL     string                  `json:"image_url"`
+	PreviewURL   string                  `json:"preview_url"`
+	Texts        []string                `json:"texts"`
+	TemplateCode *string                 `json:"template_code"`
+	Template     *MediaBankEntryResponse `json:"template"`
+	GeneratedAt  time.Time               `json:"generated_at"`
 }
 
 type VehicleGroupSubgroupPhotos struct {

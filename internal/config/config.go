@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/dronm/webapp"
@@ -92,10 +93,21 @@ type ProductImagesConfig struct {
 // VehicleGroupPhotosConfig assigns permanent photo-bank codes to the three
 // vehicle-group photo workflows. Empty values use the documented defaults.
 type VehicleGroupPhotosConfig struct {
-	ComparisonCode            string `json:"comparison_code"`
-	PackagingCategory         string `json:"packaging_category"`
-	CertificateVerticalCode   string `json:"certificate_vertical_code"`
-	CertificateHorizontalCode string `json:"certificate_horizontal_code"`
+	ComparisonCode            string                       `json:"comparison_code"`
+	PackagingCategory         string                       `json:"packaging_category"`
+	CertificateVerticalCode   string                       `json:"certificate_vertical_code"`
+	CertificateHorizontalCode string                       `json:"certificate_horizontal_code"`
+	SubgroupRendering         SubgroupPhotoRenderingConfig `json:"subgroup_rendering"`
+}
+
+// SubgroupPhotoRenderingConfig runs deterministic, local Python/ImageMagick composition.
+type SubgroupPhotoRenderingConfig struct {
+	PythonPath     string `json:"python_path"`
+	ScriptsDir     string `json:"scripts_dir"`
+	MagickPath     string `json:"magick_path"`
+	Timeout        string `json:"timeout"`
+	MainLayoutPath string `json:"main_layout_path"`
+	CarLayoutPath  string `json:"car_layout_path"`
 }
 
 type ProductImagePreviewConfig struct {
@@ -244,6 +256,13 @@ func defaultConfig() Config {
 				Format:     "jpg",
 				MagickPath: "convert",
 			},
+			VehicleGroupPhotos: VehicleGroupPhotosConfig{
+				SubgroupRendering: SubgroupPhotoRenderingConfig{
+					PythonPath: "python3",
+					ScriptsDir: "scripts/subgroup_photos",
+					Timeout:    "120s",
+				},
+			},
 			RemoveWatermarks: ProductImageRemoveWatermarksConfig{
 				Enabled:       false,
 				Mode:          "api",
@@ -299,6 +318,9 @@ func (c Config) Validate() error {
 	}
 	if c.ProductImages.MaxFileSize <= 0 {
 		return fmt.Errorf("product_images.max_file_size should be positive")
+	}
+	if _, err := c.ProductImages.VehicleGroupPhotos.SubgroupRendering.TimeoutDuration(); err != nil {
+		return err
 	}
 	if c.ProductImages.Preview.Enabled {
 		if c.ProductImages.Preview.Width <= 0 {
@@ -372,6 +394,20 @@ func (c ProductImagesConfig) DownloadTimeoutDuration() (time.Duration, error) {
 
 func (c ProductImageRemoveWatermarksConfig) TimeoutDuration() (time.Duration, error) {
 	return parseDuration("product_images.remove_watermarks.timeout", c.Timeout)
+}
+
+func (c SubgroupPhotoRenderingConfig) TimeoutDuration() (time.Duration, error) {
+	if strings.TrimSpace(c.Timeout) == "" {
+		return 120 * time.Second, nil
+	}
+	duration, err := parseDuration("product_images.vehicle_group_photos.subgroup_rendering.timeout", c.Timeout)
+	if err != nil {
+		return 0, err
+	}
+	if duration <= 0 {
+		return 0, fmt.Errorf("product_images.vehicle_group_photos.subgroup_rendering.timeout must be positive")
+	}
+	return duration, nil
 }
 
 func (c ProductImageRemoveWatermarksConfig) MethodTimeoutDuration() (time.Duration, error) {
