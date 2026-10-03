@@ -18,23 +18,23 @@ func TestCommonPhotoScopeAndSources(t *testing.T) {
 		if !common || meaning != test.meaning || editablePhotoMeaning(test.slot) != test.meaning {
 			t.Fatalf("wrong AGC meaning for %s: %q", test.slot, meaning)
 		}
-		input := VehicleGroupSubgroupPhotoInput{GroupID: 7, Slot: test.slot, Texts: []string{"", "", "", "", ""}}
-		if err := validateSubgroupPhotoProcessInput(input); err != nil {
+		input := VehicleGroupEditablePhotoInput{GroupID: 7, Slot: test.slot, Texts: []string{"", "", "", "", ""}}
+		if err := validateEditablePhotoProcessInput(input); err != nil {
 			t.Fatal(err)
 		}
 		input.SourceItemID = 42
-		if err := validateSubgroupPhotoProcessInput(input); (err == nil) != test.automatic {
+		if err := validateEditablePhotoProcessInput(input); (err == nil) != test.automatic {
 			t.Fatalf("unexpected AGC source validation for %s: %v", test.slot, err)
 		}
-		input.SourceItemID, input.VariantID = 0, 2
-		if err := validateSubgroupPhotoProcessInput(input); err == nil {
-			t.Fatal("group-level photo accepted a prefix id")
+		input.SourceItemID, input.VehicleID = 0, 2
+		if err := validateEditablePhotoProcessInput(input); err == nil {
+			t.Fatal("group-level photo accepted a vehicle id")
 		}
 	}
 	if editablePhotoMeaning("main") != "F" {
 		t.Fatal("main photo no longer uses F")
 	}
 	if _, common := commonPhotoMeaning("catalog"); common {
-		t.Fatal("existing prefix slot became a common slot")
+		t.Fatal("existing vehicle slot became a common slot")
 	}
 }

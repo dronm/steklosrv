@@ -5,9 +5,10 @@ import (
 	"testing"
 )
 
-func TestVehicleGroupSubgroupPhotoTemplateJSON(t *testing.T) {
+func TestVehicleGroupVehiclePhotoTemplateJSON(t *testing.T) {
 	code := "main_photo_blue"
-	photo := VehicleGroupSubgroupPhoto{
+	photo := VehicleGroupVehiclePhoto{
+		VehicleID:    101,
 		TemplateCode: &code,
 		Template: &MediaBankEntryResponse{
 			Code: code, Name: "Главное фото", StoredURL: "/images/template.png", PreviewURL: "/images/template-preview.png",
@@ -21,6 +22,9 @@ func TestVehicleGroupSubgroupPhotoTemplateJSON(t *testing.T) {
 	if err := json.Unmarshal(encoded, &response); err != nil {
 		t.Fatal(err)
 	}
+	if response["vehicle_id"] != float64(101) || response["variant_id"] != nil {
+		t.Fatalf("wrong vehicle identity in response: %s", encoded)
+	}
 	if response["template_code"] != code {
 		t.Fatalf("template code missing from response: %s", encoded)
 	}
@@ -31,7 +35,7 @@ func TestVehicleGroupSubgroupPhotoTemplateJSON(t *testing.T) {
 	if response["logo"] != false {
 		t.Fatalf("disabled logo must be returned explicitly: %s", encoded)
 	}
-	encoded, err = json.Marshal(VehicleGroupSubgroupPhoto{})
+	encoded, err = json.Marshal(VehicleGroupVehiclePhoto{})
 	if err != nil {
 		t.Fatal(err)
 	}

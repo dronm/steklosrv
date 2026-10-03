@@ -30,7 +30,7 @@ The AGC parser downloads photos to `agc.imageDir`. If a recorded file is missing
 
 Migration `000152_vehicle_group_agc_watermark_versions` backfills each existing item with its current asset as the original. Each item retains `original_media_asset_id`, an optional `watermark_removed_media_asset_id`, and its active `media_asset_id`. The active asset must be one of those two versions. Originals and cleaned results remain protected from deletion and file replacement while referenced, including when that version is inactive.
 
-The photo header has a removal button beside the drag handle. Removal immediately saves a new media asset and selects it. The existing image stays visible while processing. Restore selects the original; use-cleaned selects the saved result. Both actions survive reloads and require no AI call. An explicit retry always processes the original and replaces only the latest cleaned result. Other carousel items and existing subgroup photos remain independent.
+The photo header has a removal button beside the drag handle. Removal immediately saves a new media asset and selects it. The existing image stays visible while processing. Restore selects the original; use-cleaned selects the saved result. Both actions survive reloads and require no AI call. An explicit retry always processes the original and replaces only the latest cleaned result. Other carousel items and existing vehicle photos remain independent.
 
 | Method | Path | Behavior |
 | --- | --- | --- |
@@ -48,4 +48,4 @@ The removal route and browser request allow 400 seconds; the supplied processor 
 
 The AGC section shows the existing `GET /api/proxy-ai/balance` value, refreshes it when opened and after a removal attempt, and includes a manual refresh button. That endpoint retains its `proxyAI.balance` permission. Balance failures have their own message and do not discard a saved photo or the last known balance. The balance request allows 10 seconds.
 
-The subgroup main-photo action copies the currently active `F` carousel image. A later restore or retry does not rewrite an already saved subgroup photo. Use its existing Process action to create a new snapshot. The subgroup editor continues to retain its right-hand temporary preview and display saved photos using `image_url`.
+The vehicle main-photo action copies the currently active `F` carousel image. A later restore or retry does not rewrite an already saved vehicle photo. Use its existing Process action to create a new snapshot. The vehicle editor continues to retain its right-hand temporary preview and display saved photos using `image_url`.

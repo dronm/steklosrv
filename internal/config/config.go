@@ -90,18 +90,39 @@ type ProductImagesConfig struct {
 	VehicleGroupPhotos  VehicleGroupPhotosConfig           `json:"vehicle_group_photos"`
 }
 
-// VehicleGroupPhotosConfig assigns permanent photo-bank codes to the three
-// vehicle-group photo workflows. Empty values use the documented defaults.
+// VehicleGroupPhotosConfig assigns permanent photo-bank codes and shared
+// rendering settings to vehicle-group photo workflows.
 type VehicleGroupPhotosConfig struct {
-	ComparisonCode            string                       `json:"comparison_code"`
-	PackagingCategory         string                       `json:"packaging_category"`
-	CertificateVerticalCode   string                       `json:"certificate_vertical_code"`
-	CertificateHorizontalCode string                       `json:"certificate_horizontal_code"`
-	SubgroupRendering         SubgroupPhotoRenderingConfig `json:"subgroup_rendering"`
+	ComparisonCode            string                           `json:"comparison_code"`
+	PackagingCategory         string                           `json:"packaging_category"`
+	CertificateVerticalCode   string                           `json:"certificate_vertical_code"`
+	CertificateHorizontalCode string                           `json:"certificate_horizontal_code"`
+	PhotoRendering            VehicleGroupPhotoRenderingConfig `json:"photo_rendering"`
 }
 
-// SubgroupPhotoRenderingConfig runs deterministic, local Python/ImageMagick composition.
-type SubgroupPhotoRenderingConfig struct {
+// UnmarshalJSON accepts the previous rendering key so existing deployment
+// overrides survive the rename. Explicit photo_rendering fields take priority.
+func (c *VehicleGroupPhotosConfig) UnmarshalJSON(data []byte) error {
+	type plain VehicleGroupPhotosConfig
+	next := plain(*c)
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return err
+	}
+	if legacy, ok := fields["subgroup_rendering"]; ok {
+		if err := json.Unmarshal(legacy, &next.PhotoRendering); err != nil {
+			return fmt.Errorf("subgroup_rendering: %w", err)
+		}
+	}
+	if err := json.Unmarshal(data, &next); err != nil {
+		return err
+	}
+	*c = VehicleGroupPhotosConfig(next)
+	return nil
+}
+
+// VehicleGroupPhotoRenderingConfig runs deterministic, local Python/ImageMagick composition.
+type VehicleGroupPhotoRenderingConfig struct {
 	PythonPath     string `json:"python_path"`
 	ScriptsDir     string `json:"scripts_dir"`
 	MagickPath     string `json:"magick_path"`
@@ -257,9 +278,9 @@ func defaultConfig() Config {
 				MagickPath: "convert",
 			},
 			VehicleGroupPhotos: VehicleGroupPhotosConfig{
-				SubgroupRendering: SubgroupPhotoRenderingConfig{
+				PhotoRendering: VehicleGroupPhotoRenderingConfig{
 					PythonPath: "python3",
-					ScriptsDir: "scripts/subgroup_photos",
+					ScriptsDir: "scripts/vehicle_group_photos",
 					Timeout:    "120s",
 				},
 			},
@@ -319,7 +340,7 @@ func (c Config) Validate() error {
 	if c.ProductImages.MaxFileSize <= 0 {
 		return fmt.Errorf("product_images.max_file_size should be positive")
 	}
-	if _, err := c.ProductImages.VehicleGroupPhotos.SubgroupRendering.TimeoutDuration(); err != nil {
+	if _, err := c.ProductImages.VehicleGroupPhotos.PhotoRendering.TimeoutDuration(); err != nil {
 		return err
 	}
 	if c.ProductImages.Preview.Enabled {
@@ -396,16 +417,16 @@ func (c ProductImageRemoveWatermarksConfig) TimeoutDuration() (time.Duration, er
 	return parseDuration("product_images.remove_watermarks.timeout", c.Timeout)
 }
 
-func (c SubgroupPhotoRenderingConfig) TimeoutDuration() (time.Duration, error) {
+func (c VehicleGroupPhotoRenderingConfig) TimeoutDuration() (time.Duration, error) {
 	if strings.TrimSpace(c.Timeout) == "" {
 		return 120 * time.Second, nil
 	}
-	duration, err := parseDuration("product_images.vehicle_group_photos.subgroup_rendering.timeout", c.Timeout)
+	duration, err := parseDuration("product_images.vehicle_group_photos.photo_rendering.timeout", c.Timeout)
 	if err != nil {
 		return 0, err
 	}
 	if duration <= 0 {
-		return 0, fmt.Errorf("product_images.vehicle_group_photos.subgroup_rendering.timeout must be positive")
+		return 0, fmt.Errorf("product_images.vehicle_group_photos.photo_rendering.timeout must be positive")
 	}
 	return duration, nil
 }

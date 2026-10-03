@@ -453,7 +453,7 @@ func (s *MediaAssetService) Delete(ctx context.Context, id string) (wmodels.Rows
 			SELECT 1 FROM public.vehicle_group_agc_carousel_items
 			WHERE media_asset_id = $1 OR original_media_asset_id = $1 OR watermark_removed_media_asset_id = $1
 			UNION ALL
-			SELECT 1 FROM public.vehicle_group_subgroup_photos WHERE media_asset_id = $1
+			SELECT 1 FROM public.vehicle_group_vehicle_photos WHERE media_asset_id = $1
 			UNION ALL
 			SELECT 1 FROM public.vehicle_group_common_photos WHERE media_asset_id = $1
 		)`, id).Scan(&used); err != nil {

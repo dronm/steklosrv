@@ -23,9 +23,9 @@ import (
 	"log/slog"
 )
 
-type VehicleGroupSubgroupPhotoInput struct {
+type VehicleGroupEditablePhotoInput struct {
 	GroupID   int
-	VariantID int
+	VehicleID int
 	Slot      string
 	Texts     []string
 	Logo      bool
@@ -35,13 +35,13 @@ type VehicleGroupSubgroupPhotoInput struct {
 	Upload       MediaAssetUploadFileInput
 }
 
-func validateSubgroupPhotoInput(input VehicleGroupSubgroupPhotoInput) error {
+func validateEditablePhotoInput(input VehicleGroupEditablePhotoInput) error {
 	meaning, common := commonPhotoMeaning(input.Slot)
-	if input.GroupID <= 0 || (!common && input.VariantID <= 0) || (common && input.VariantID != 0) {
-		return webapp.BadRequest("vehicle group and subgroup ids are required", nil)
+	if input.GroupID <= 0 || (!common && input.VehicleID <= 0) || (common && input.VehicleID != 0) {
+		return webapp.BadRequest("vehicle group and vehicle ids are required", nil)
 	}
 	if !common && input.Slot != "main" && input.Slot != "catalog" && input.Slot != "customer" {
-		return webapp.BadRequest("unknown subgroup photo slot", nil)
+		return webapp.BadRequest("unknown vehicle photo slot", nil)
 	}
 	if input.SourceItemID < 0 || (input.SourceItemID > 0 && input.Slot != "main" && (!common || meaning == "")) {
 		return webapp.BadRequest("AGC source is not available for this photo slot", nil)
@@ -64,8 +64,8 @@ func validateSubgroupPhotoInput(input VehicleGroupSubgroupPhotoInput) error {
 	return nil
 }
 
-func validateSubgroupPhotoProcessInput(input VehicleGroupSubgroupPhotoInput) error {
-	if err := validateSubgroupPhotoInput(input); err != nil {
+func validateEditablePhotoProcessInput(input VehicleGroupEditablePhotoInput) error {
+	if err := validateEditablePhotoInput(input); err != nil {
 		return err
 	}
 	if input.Texts == nil {
@@ -87,52 +87,57 @@ func predefinedPhotoTemplate(slot string, logo bool) *string {
 	return &code
 }
 
-func (s *VehicleGroupPhotoService) Subgroups(ctx context.Context, groupID int) (*models.VehicleGroupSubgroupPhotos, error) {
+func (s *VehicleGroupPhotoService) VehiclePhotos(ctx context.Context, groupID int) (*models.VehicleGroupVehiclePhotos, error) {
 	if err := s.ready(); err != nil {
 		return nil, err
 	}
-	glass := &VehicleGroupGlassService{DB: s.DB, Session: s.Session}
-	hierarchy, err := glass.Context(ctx, groupID)
-	if err != nil {
-		return nil, err
-	}
-	result := &models.VehicleGroupSubgroupPhotos{Variants: hierarchy.Variants, Photos: make([]models.VehicleGroupSubgroupPhoto, 0)}
+	result := &models.VehicleGroupVehiclePhotos{VehicleGroupID: groupID, Photos: make([]models.VehicleGroupVehiclePhoto, 0)}
 	pool, id, err := s.DB.GetPrimary(ctx)
 	if err != nil {
 		return nil, err
 	}
 	defer s.DB.Release(pool, id)
 	conn := pool.Conn()
+	analogues, err := loadVehicleGroupBodyAnalogues(ctx, conn, groupID)
+	if err != nil {
+		return nil, err
+	}
+	result.Vehicles = distinctPhotoVehicles(analogues)
+	visible := make(map[int]bool, len(result.Vehicles))
+	for _, vehicle := range result.Vehicles {
+		visible[vehicle.ID] = true
+	}
 	err = conn.QueryRow(ctx, `
 		SELECT g.article_num,
-			CASE WHEN g.brand_default_name = 'rus' THEN b.name_rus ELSE b.name END,
-			trim(concat_ws(' ', NULLIF(b.name_rus, ''), NULLIF(m.name_rus, '')))
+			CASE WHEN g.brand_default_name = 'rus' THEN b.name_rus ELSE b.name END
 		FROM public.vehicle_groups g
 		JOIN public.vehicle_models m ON m.id = g.vehicle_model_id
 		JOIN public.vehicle_brands b ON b.id = m.vehicle_brand_id
-		WHERE g.id = $1`, groupID).Scan(&result.Article, &result.Brand, &result.RussianName)
+		WHERE g.id = $1`, groupID).Scan(&result.Article, &result.Brand)
 	if err != nil {
 		return nil, err
 	}
 	rows, err := conn.Query(ctx, `
-		SELECT p.vehicle_group_variant_id, p.slot, p.media_asset_id, p.texts, p.template_code, p.generated_at, p.source_item_id, p.logo,
+		SELECT p.vehicle_group_body_id, p.slot, p.media_asset_id, p.texts, p.template_code, p.generated_at, p.source_item_id, p.logo,
 			a.stored_path, COALESCE(NULLIF(a.preview_path, ''), a.stored_path),
 			CASE WHEN template.code IS NULL THEN NULL ELSE to_jsonb(template) END
-		FROM public.vehicle_group_subgroup_photos p
-		JOIN public.vehicle_group_variants v ON v.id = p.vehicle_group_variant_id
+		FROM public.vehicle_group_vehicle_photos p
 		JOIN public.media_assets a ON a.id = p.media_asset_id
 		LEFT JOIN public.media_bank_entries_list template ON template.code = p.template_code
-		WHERE v.vehicle_group_id = $1 ORDER BY v.id, p.slot`, groupID)
+		WHERE p.vehicle_group_id = $1 ORDER BY p.vehicle_group_body_id, p.slot`, groupID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var p models.VehicleGroupSubgroupPhoto
+		var p models.VehicleGroupVehiclePhoto
 		var stored, preview string
 		var texts, templateJSON []byte
-		if err := rows.Scan(&p.VariantID, &p.Slot, &p.MediaAssetID, &texts, &p.TemplateCode, &p.GeneratedAt, &p.SourceItemID, &p.Logo, &stored, &preview, &templateJSON); err != nil {
+		if err := rows.Scan(&p.VehicleID, &p.Slot, &p.MediaAssetID, &texts, &p.TemplateCode, &p.GeneratedAt, &p.SourceItemID, &p.Logo, &stored, &preview, &templateJSON); err != nil {
 			return nil, err
+		}
+		if !visible[p.VehicleID] {
+			continue
 		}
 		if err := json.Unmarshal(texts, &p.Texts); err != nil {
 			return nil, err
@@ -151,7 +156,7 @@ func (s *VehicleGroupPhotoService) Subgroups(ctx context.Context, groupID int) (
 	return result, rows.Err()
 }
 
-type subgroupPhotoTemplate struct {
+type editablePhotoTemplate struct {
 	Code        string
 	AssetID     string
 	Checksum    string
@@ -160,15 +165,15 @@ type subgroupPhotoTemplate struct {
 	LocalPath   string
 }
 
-type subgroupPhotoSource struct {
+type editablePhotoSource struct {
 	AssetID    string
 	Checksum   string
 	StoredPath string
 }
 
-// SubgroupProcess snapshots inputs before deterministic local composition. A
+// VehicleProcess snapshots inputs before deterministic local composition. A
 // previous persisted photo is replaced only after rendering and validation pass.
-func (s *VehicleGroupPhotoService) SubgroupProcess(ctx context.Context, input VehicleGroupSubgroupPhotoInput) (*models.VehicleGroupSubgroupPhotos, error) {
+func (s *VehicleGroupPhotoService) VehicleProcess(ctx context.Context, input VehicleGroupEditablePhotoInput) (*models.VehicleGroupVehiclePhotos, error) {
 	if _, common := commonPhotoMeaning(input.Slot); common {
 		if closer, ok := input.Upload.Reader.(io.Closer); ok {
 			closer.Close()
@@ -178,10 +183,10 @@ func (s *VehicleGroupPhotoService) SubgroupProcess(ctx context.Context, input Ve
 	if err := s.processEditablePhoto(ctx, input); err != nil {
 		return nil, err
 	}
-	return s.Subgroups(ctx, input.GroupID)
+	return s.VehiclePhotos(ctx, input.GroupID)
 }
 
-func (s *VehicleGroupPhotoService) processEditablePhoto(ctx context.Context, input VehicleGroupSubgroupPhotoInput) error {
+func (s *VehicleGroupPhotoService) processEditablePhoto(ctx context.Context, input VehicleGroupEditablePhotoInput) error {
 	if closer, ok := input.Upload.Reader.(io.Closer); ok {
 		defer closer.Close()
 	}
@@ -192,14 +197,14 @@ func (s *VehicleGroupPhotoService) processEditablePhoto(ctx context.Context, inp
 	if input.Slot == "main" {
 		input.Logo = false
 	}
-	if err := validateSubgroupPhotoProcessInput(input); err != nil {
+	if err := validateEditablePhotoProcessInput(input); err != nil {
 		return err
 	}
-	template, err := s.resolveSubgroupPhotoTemplate(ctx, input.TemplateCode)
+	template, err := s.resolveEditablePhotoTemplate(ctx, input.TemplateCode)
 	if err != nil {
 		return err
 	}
-	work, err := os.MkdirTemp("", "steklo-subgroup-inputs-*")
+	work, err := os.MkdirTemp("", "steklo-photo-inputs-*")
 	if err != nil {
 		return fmt.Errorf("create photo snapshot directory: %w", err)
 	}
@@ -213,10 +218,10 @@ func (s *VehicleGroupPhotoService) processEditablePhoto(ctx context.Context, inp
 	if template != nil {
 		file, err := os.Open(template.LocalPath)
 		if err != nil {
-			return subgroupPhotoTemplateUnavailable(template.Code)
+			return editablePhotoTemplateUnavailable(template.Code)
 		}
 		templatePath = filepath.Join(work, "template")
-		digest, err := snapshotSubgroupPhoto(ctx, file, templatePath, limit)
+		digest, err := snapshotPhotoInput(ctx, file, templatePath, limit)
 		file.Close()
 		if err != nil {
 			return err
@@ -225,7 +230,7 @@ func (s *VehicleGroupPhotoService) processEditablePhoto(ctx context.Context, inp
 			return webapp.BadRequest("Файл шаблона изменился. Обновите фотобанк и повторите обработку.", nil)
 		}
 	}
-	source, err := s.prepareSubgroupPhotoSource(ctx, &input)
+	source, err := s.prepareEditablePhotoSource(ctx, &input)
 	if err != nil {
 		return err
 	}
@@ -235,27 +240,27 @@ func (s *VehicleGroupPhotoService) processEditablePhoto(ctx context.Context, inp
 	if input.Upload.Reader == nil {
 		return webapp.BadRequest("Выберите исходное фото.", nil)
 	}
-	metadata := map[string]any{"origin": "vehicle_group_subgroup_photo", "variant_id": input.VariantID, "processing": "original"}
+	metadata := map[string]any{"origin": "vehicle_group_vehicle_photo", "vehicle_group_id": input.GroupID, "vehicle_id": input.VehicleID, "processing": "original"}
 	if _, common := commonPhotoMeaning(input.Slot); common {
 		metadata["origin"], metadata["vehicle_group_id"], metadata["slot"] = "vehicle_group_common_photo", input.GroupID, input.Slot
-		delete(metadata, "variant_id")
+		delete(metadata, "vehicle_id")
 	}
 	if source != nil {
 		metadata["source_item_id"], metadata["source_media_asset_id"] = input.SourceItemID, source.AssetID
 	}
 	if template != nil {
 		sourcePath := filepath.Join(work, "source")
-		digest, err := snapshotSubgroupPhoto(ctx, input.Upload.Reader, sourcePath, limit)
+		digest, err := snapshotPhotoInput(ctx, input.Upload.Reader, sourcePath, limit)
 		if err != nil {
 			return err
 		}
 		if source != nil && !strings.EqualFold(digest, source.Checksum) {
 			return webapp.BadRequest("Исходное фото AGC изменилось. Загрузите его заново и повторите обработку.", nil)
 		}
-		rendering := s.ImagesConfig.VehicleGroupPhotos.SubgroupRendering
+		rendering := s.ImagesConfig.VehicleGroupPhotos.PhotoRendering
 		timeout, err := rendering.TimeoutDuration()
 		if err != nil {
-			return fmt.Errorf("configure subgroup rendering: %w", err)
+			return fmt.Errorf("configure vehicle group photo rendering: %w", err)
 		}
 		magick := rendering.MagickPath
 		if magick == "" {
@@ -274,17 +279,17 @@ func (s *VehicleGroupPhotoService) processEditablePhoto(ctx context.Context, inp
 			if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
 				return err
 			}
-			return subgroupPhotoRenderError(err)
+			return editablePhotoRenderError(err)
 		}
 		input.Upload.Reader = bytes.NewReader(result.Data)
-		input.Upload.FileName = fmt.Sprintf("subgroup-%d-%s.webp", input.VariantID, input.Slot)
+		input.Upload.FileName = fmt.Sprintf("vehicle-%d-%s.webp", input.VehicleID, input.Slot)
 		input.Upload.ContentType, input.Upload.SizeBytes = "image/webp", int64(len(result.Data))
 		metadata["processing"], metadata["render_mode"] = "python_"+mode, mode
 		metadata["template_code"], metadata["template_media_asset_id"], metadata["template_checksum_sha256"] = template.Code, template.AssetID, template.Checksum
 		metadata["source_checksum_sha256"] = digest
 		metadata["render_width"], metadata["render_height"] = result.Width, result.Height
 	}
-	input.Upload.Name = fmt.Sprintf("Subgroup %d %s", input.VariantID, input.Slot)
+	input.Upload.Name = fmt.Sprintf("Vehicle %d %s", input.VehicleID, input.Slot)
 	if _, common := commonPhotoMeaning(input.Slot); common {
 		input.Upload.Name = fmt.Sprintf("Vehicle group %d %s", input.GroupID, input.Slot)
 	}
@@ -293,18 +298,18 @@ func (s *VehicleGroupPhotoService) processEditablePhoto(ctx context.Context, inp
 	if err != nil {
 		return err
 	}
-	previousID, err := s.saveSubgroupPhoto(ctx, input, asset.ID, template, source)
+	previousID, err := s.saveEditablePhoto(ctx, input, asset.ID, template, source)
 	if err != nil {
-		s.cleanupSubgroupPhotoAsset(asset.ID)
+		s.cleanupGeneratedPhotoAsset(asset.ID)
 		return err
 	}
 	if previousID != "" {
-		s.cleanupSubgroupPhotoAsset(previousID)
+		s.cleanupGeneratedPhotoAsset(previousID)
 	}
 	return nil
 }
 
-func subgroupPhotoRenderError(err error) error {
+func editablePhotoRenderError(err error) error {
 	message := "Не удалось обработать фото. Проверьте исходное изображение, шаблон и настройки обработки."
 	var diagnostic *photocompose.RenderError
 	if errors.As(err, &diagnostic) {
@@ -325,18 +330,18 @@ func subgroupPhotoRenderError(err error) error {
 			message = "Обработка фото недоступна. Проверьте установку Python, ImageMagick и файлов шаблонов на сервере."
 		}
 	}
-	slog.Warn("subgroup photo composition failed", "error", err)
+	slog.Warn("vehicle group photo composition failed", "error", err)
 	return webapp.BadRequest(message, nil)
 }
 
 // Cleanup must still run when the rendering/request context has expired.
-func (s *VehicleGroupPhotoService) cleanupSubgroupPhotoAsset(id string) {
+func (s *VehicleGroupPhotoService) cleanupGeneratedPhotoAsset(id string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	s.tryDeleteGeneratedAsset(ctx, id)
 }
 
-func snapshotSubgroupPhoto(ctx context.Context, reader io.Reader, filename string, limit int64) (string, error) {
+func snapshotPhotoInput(ctx context.Context, reader io.Reader, filename string, limit int64) (string, error) {
 	file, err := os.OpenFile(filename, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		return "", err
@@ -383,22 +388,22 @@ func snapshotSubgroupPhoto(ctx context.Context, reader io.Reader, filename strin
 }
 
 // Release the database connection before UploadFile, which uses its own connection.
-func (s *VehicleGroupPhotoService) prepareSubgroupPhotoSource(ctx context.Context, input *VehicleGroupSubgroupPhotoInput) (*subgroupPhotoSource, error) {
+func (s *VehicleGroupPhotoService) prepareEditablePhotoSource(ctx context.Context, input *VehicleGroupEditablePhotoInput) (*editablePhotoSource, error) {
 	pool, id, err := s.DB.GetPrimary(ctx)
 	if err != nil {
 		return nil, err
 	}
 	defer s.DB.Release(pool, id)
-	var variantID int
 	if _, common := commonPhotoMeaning(input.Slot); common {
-		err = pool.Conn().QueryRow(ctx, `SELECT id FROM public.vehicle_groups WHERE id = $1`, input.GroupID).Scan(&variantID)
-	} else {
-		err = pool.Conn().QueryRow(ctx, `SELECT id FROM public.vehicle_group_variants WHERE id = $1 AND vehicle_group_id = $2`, input.VariantID, input.GroupID).Scan(&variantID)
-	}
-	if errors.Is(err, ds.ErrNoRows) {
-		return nil, webapp.NotFound("subgroup not found in this vehicle group", nil)
-	}
-	if err != nil {
+		var groupID int
+		err = pool.Conn().QueryRow(ctx, `SELECT id FROM public.vehicle_groups WHERE id = $1`, input.GroupID).Scan(&groupID)
+		if errors.Is(err, ds.ErrNoRows) {
+			return nil, webapp.NotFound("vehicle group not found", nil)
+		}
+		if err != nil {
+			return nil, err
+		}
+	} else if err := requirePhotoVehicle(ctx, pool.Conn(), input.GroupID, input.VehicleID); err != nil {
 		return nil, err
 	}
 	if input.SourceItemID == 0 {
@@ -407,7 +412,7 @@ func (s *VehicleGroupPhotoService) prepareSubgroupPhotoSource(ctx context.Contex
 	if input.Upload.Reader != nil {
 		return nil, webapp.BadRequest("choose either a file or an AGC photo", nil)
 	}
-	var source subgroupPhotoSource
+	var source editablePhotoSource
 	var contentType string
 	err = pool.Conn().QueryRow(ctx, `
 		SELECT a.id, a.checksum_sha256, a.stored_path, a.content_type FROM public.vehicle_group_agc_carousel_items i
@@ -432,7 +437,7 @@ func (s *VehicleGroupPhotoService) prepareSubgroupPhotoSource(ctx context.Contex
 	return &source, nil
 }
 
-func (s *VehicleGroupPhotoService) saveSubgroupPhoto(ctx context.Context, input VehicleGroupSubgroupPhotoInput, assetID string, template *subgroupPhotoTemplate, source *subgroupPhotoSource) (string, error) {
+func (s *VehicleGroupPhotoService) saveEditablePhoto(ctx context.Context, input VehicleGroupEditablePhotoInput, assetID string, template *editablePhotoTemplate, source *editablePhotoSource) (string, error) {
 	pool, id, err := s.DB.GetPrimary(ctx)
 	if err != nil {
 		return "", err
@@ -443,29 +448,55 @@ func (s *VehicleGroupPhotoService) saveSubgroupPhoto(ctx context.Context, input 
 		return "", err
 	}
 	defer tx.Rollback(ctx)
-	// Recheck ownership after upload and serialize replacements for this subgroup.
-	var variantID int
+	// Serialize slot replacements within the owner group, then recheck the
+	// current analogue graph after rendering. Source cars can belong to other groups.
+	var groupID int
 	_, common := commonPhotoMeaning(input.Slot)
-	if common {
-		err = tx.QueryRow(ctx, `SELECT id FROM public.vehicle_groups WHERE id = $1 FOR UPDATE`, input.GroupID).Scan(&variantID)
-	} else {
-		err = tx.QueryRow(ctx, `SELECT id FROM public.vehicle_group_variants WHERE id = $1 AND vehicle_group_id = $2 FOR UPDATE`, input.VariantID, input.GroupID).Scan(&variantID)
-	}
+	err = tx.QueryRow(ctx, `SELECT id FROM public.vehicle_groups WHERE id = $1 FOR UPDATE`, input.GroupID).Scan(&groupID)
 	if errors.Is(err, ds.ErrNoRows) {
-		return "", webapp.NotFound("subgroup not found in this vehicle group", nil)
+		return "", webapp.NotFound("vehicle group not found", nil)
 	}
 	if err != nil {
 		return "", err
 	}
+	if !common {
+		// A source body/variant cannot disappear or become inactive during publication.
+		var bodyID int
+		err = tx.QueryRow(ctx, `SELECT b.id FROM public.vehicle_group_bodies b
+ JOIN public.vehicle_group_variants v ON v.id = b.vehicle_group_variant_id
+ WHERE b.id = $1 AND b.is_active AND v.is_active FOR SHARE OF b, v`, input.VehicleID).Scan(&bodyID)
+		if errors.Is(err, ds.ErrNoRows) {
+			return "", webapp.NotFound("vehicle is no longer available", nil)
+		}
+		if err != nil {
+			return "", err
+		}
+		// Lock existing graph edges before re-reading membership: unlinking during
+		// rendering is rejected, and unlinking during commit waits for publication.
+		rows, lockErr := tx.Query(ctx, photoVehicleGraphLocksSQL, input.GroupID)
+		if lockErr != nil {
+			return "", lockErr
+		}
+		for rows.Next() {
+		}
+		lockErr = rows.Err()
+		rows.Close()
+		if lockErr != nil {
+			return "", lockErr
+		}
+		if err := requirePhotoVehicle(ctx, tx, input.GroupID, input.VehicleID); err != nil {
+			return "", err
+		}
+	}
 	if template != nil {
-		var current subgroupPhotoTemplate
+		var current editablePhotoTemplate
 		var active, assetActive bool
 		err = tx.QueryRow(ctx, `
 			SELECT e.media_asset_id, a.checksum_sha256, a.stored_path, e.is_active, a.is_active, a.content_type
 			FROM public.media_bank_entries e JOIN public.media_assets a ON a.id = e.media_asset_id
 			WHERE e.code = $1 FOR SHARE OF e, a`, template.Code).Scan(&current.AssetID, &current.Checksum, &current.StoredPath, &active, &assetActive, &current.ContentType)
 		if errors.Is(err, ds.ErrNoRows) || (err == nil && (!active || !assetActive)) {
-			return "", subgroupPhotoTemplateUnavailable(template.Code)
+			return "", editablePhotoTemplateUnavailable(template.Code)
 		}
 		if err != nil {
 			return "", err
@@ -475,7 +506,7 @@ func (s *VehicleGroupPhotoService) saveSubgroupPhoto(ctx context.Context, input 
 		}
 	}
 	if source != nil {
-		var current subgroupPhotoSource
+		var current editablePhotoSource
 		err = tx.QueryRow(ctx, `
 			SELECT a.id, a.checksum_sha256, a.stored_path
 			FROM public.vehicle_group_agc_carousel_items i
@@ -494,7 +525,7 @@ func (s *VehicleGroupPhotoService) saveSubgroupPhoto(ctx context.Context, input 
 	if common {
 		err = tx.QueryRow(ctx, `SELECT media_asset_id FROM public.vehicle_group_common_photos WHERE vehicle_group_id = $1 AND slot = $2`, input.GroupID, input.Slot).Scan(&previousID)
 	} else {
-		err = tx.QueryRow(ctx, `SELECT media_asset_id FROM public.vehicle_group_subgroup_photos WHERE vehicle_group_variant_id = $1 AND slot = $2`, input.VariantID, input.Slot).Scan(&previousID)
+		err = tx.QueryRow(ctx, `SELECT media_asset_id FROM public.vehicle_group_vehicle_photos WHERE vehicle_group_id = $1 AND vehicle_group_body_id = $2 AND slot = $3`, input.GroupID, input.VehicleID, input.Slot).Scan(&previousID)
 	}
 	if err != nil && !errors.Is(err, ds.ErrNoRows) {
 		return "", err
@@ -517,12 +548,12 @@ func (s *VehicleGroupPhotoService) saveSubgroupPhoto(ctx context.Context, input 
 		`, input.GroupID, input.Slot, assetID, input.TemplateCode, sourceItemID, input.Logo)
 	} else {
 		_, err = tx.Exec(ctx, `
-		INSERT INTO public.vehicle_group_subgroup_photos (vehicle_group_variant_id, slot, media_asset_id, texts, template_code, source_item_id, logo)
-		VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7)
-		ON CONFLICT (vehicle_group_variant_id, slot) DO UPDATE SET
+		INSERT INTO public.vehicle_group_vehicle_photos (vehicle_group_id, vehicle_group_body_id, slot, media_asset_id, texts, template_code, source_item_id, logo)
+		VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $8)
+		ON CONFLICT (vehicle_group_id, vehicle_group_body_id, slot) DO UPDATE SET
 			media_asset_id = EXCLUDED.media_asset_id, texts = EXCLUDED.texts,
 			template_code = EXCLUDED.template_code, source_item_id = EXCLUDED.source_item_id,
-			logo = EXCLUDED.logo, generated_at = now()`, input.VariantID, input.Slot, assetID, string(texts), input.TemplateCode, sourceItemID, input.Logo)
+			logo = EXCLUDED.logo, generated_at = now()`, input.GroupID, input.VehicleID, input.Slot, assetID, string(texts), input.TemplateCode, sourceItemID, input.Logo)
 	}
 	if err != nil {
 		return "", err
@@ -533,7 +564,7 @@ func (s *VehicleGroupPhotoService) saveSubgroupPhoto(ctx context.Context, input 
 	return previousID, nil
 }
 
-func (s *VehicleGroupPhotoService) resolveSubgroupPhotoTemplate(ctx context.Context, code *string) (*subgroupPhotoTemplate, error) {
+func (s *VehicleGroupPhotoService) resolveEditablePhotoTemplate(ctx context.Context, code *string) (*editablePhotoTemplate, error) {
 	if code == nil {
 		return nil, nil
 	}
@@ -542,18 +573,18 @@ func (s *VehicleGroupPhotoService) resolveSubgroupPhotoTemplate(ctx context.Cont
 		return nil, err
 	}
 	defer s.DB.Release(pool, id)
-	template := &subgroupPhotoTemplate{Code: *code}
+	template := &editablePhotoTemplate{Code: *code}
 	err = pool.Conn().QueryRow(ctx, `
 		SELECT e.media_asset_id, a.checksum_sha256, a.stored_path, a.content_type
 		FROM public.media_bank_entries e JOIN public.media_assets a ON a.id = e.media_asset_id
 		WHERE e.code = $1 AND e.is_active AND a.is_active`, *code).Scan(&template.AssetID, &template.Checksum, &template.StoredPath, &template.ContentType)
 	if errors.Is(err, ds.ErrNoRows) {
-		return nil, subgroupPhotoTemplateUnavailable(*code)
+		return nil, editablePhotoTemplateUnavailable(*code)
 	}
 	if err != nil {
 		return nil, err
 	}
-	if err := validateSubgroupPhotoTemplateContentType(template.ContentType); err != nil {
+	if err := validateEditablePhotoTemplateContentType(template.ContentType); err != nil {
 		return nil, err
 	}
 	template.LocalPath, err = safeVehiclePhotoFile(s.ImagesConfig.RootDir, template.StoredPath)
@@ -563,7 +594,7 @@ func (s *VehicleGroupPhotoService) resolveSubgroupPhotoTemplate(ctx context.Cont
 	return template, nil
 }
 
-func validateSubgroupPhotoTemplateContentType(contentType string) error {
+func validateEditablePhotoTemplateContentType(contentType string) error {
 	value, _, err := mime.ParseMediaType(strings.TrimSpace(contentType))
 	if err == nil {
 		switch strings.ToLower(value) {
@@ -574,15 +605,18 @@ func validateSubgroupPhotoTemplateContentType(contentType string) error {
 	return webapp.BadRequest("Шаблон из фотобанка должен быть изображением PNG, JPEG, WebP или GIF.", nil)
 }
 
-func subgroupPhotoTemplateUnavailable(code string) error {
+func editablePhotoTemplateUnavailable(code string) error {
 	return webapp.BadRequest(fmt.Sprintf("Изображение «%s» из фотобанка недоступно. Проверьте наличие файла и активность записи.", code), map[string]any{"template_code": code})
 }
 
-func (s *VehicleGroupPhotoService) SubgroupDelete(ctx context.Context, input VehicleGroupSubgroupPhotoInput) (*models.VehicleGroupSubgroupPhotos, error) {
+func (s *VehicleGroupPhotoService) VehicleDelete(ctx context.Context, input VehicleGroupEditablePhotoInput) (*models.VehicleGroupVehiclePhotos, error) {
+	if _, common := commonPhotoMeaning(input.Slot); common {
+		return nil, webapp.BadRequest("common photos use the group-level endpoint", nil)
+	}
 	if err := s.ready(); err != nil {
 		return nil, err
 	}
-	if err := validateSubgroupPhotoInput(input); err != nil {
+	if err := validateEditablePhotoInput(input); err != nil {
 		return nil, err
 	}
 	pool, id, err := s.DB.GetPrimary(ctx)
@@ -591,9 +625,9 @@ func (s *VehicleGroupPhotoService) SubgroupDelete(ctx context.Context, input Veh
 	}
 	var previousID string
 	err = pool.Conn().QueryRow(ctx, `
-		DELETE FROM public.vehicle_group_subgroup_photos p USING public.vehicle_group_variants v
-		WHERE p.vehicle_group_variant_id = v.id AND v.vehicle_group_id = $1
-			AND v.id = $2 AND p.slot = $3 RETURNING p.media_asset_id`, input.GroupID, input.VariantID, input.Slot).Scan(&previousID)
+ DELETE FROM public.vehicle_group_vehicle_photos
+ WHERE vehicle_group_id = $1 AND vehicle_group_body_id = $2 AND slot = $3
+ RETURNING media_asset_id`, input.GroupID, input.VehicleID, input.Slot).Scan(&previousID)
 	s.DB.Release(pool, id)
 	if err != nil && !errors.Is(err, ds.ErrNoRows) {
 		return nil, err
@@ -601,5 +635,5 @@ func (s *VehicleGroupPhotoService) SubgroupDelete(ctx context.Context, input Veh
 	if previousID != "" {
 		s.tryDeleteGeneratedAsset(ctx, previousID)
 	}
-	return s.Subgroups(ctx, input.GroupID)
+	return s.VehiclePhotos(ctx, input.GroupID)
 }

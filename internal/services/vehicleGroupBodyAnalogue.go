@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/dronm/ds/v4"
 	"github.com/dronm/steklomarket/internal/apperrors"
 	"github.com/dronm/steklomarket/internal/models"
 	"github.com/dronm/webapp"
@@ -102,7 +103,17 @@ func (s *VehicleGroupBodyService) AnalogueList(
 	}
 	defer s.DB.Release(poolConn, connID)
 
-	conn := poolConn.Conn()
+	return loadVehicleGroupBodyAnalogues(ctx, poolConn.Conn(), request.VehicleGroupID)
+}
+
+// Both Bodies and Photo use this query and formatter, including recursive analogues.
+type vehicleGroupAnalogueQueryer interface {
+	Query(context.Context, string, ...any) (ds.Rows, error)
+	QueryRow(context.Context, string, ...any) ds.Row
+}
+
+func loadVehicleGroupBodyAnalogues(ctx context.Context, conn vehicleGroupAnalogueQueryer, groupID int) ([]models.VehicleGroupBodyAnalogue, error) {
+
 	var groupExists bool
 	if err := conn.QueryRow(ctx, `
 		SELECT EXISTS (
@@ -110,13 +121,13 @@ func (s *VehicleGroupBodyService) AnalogueList(
 			FROM public.vehicle_groups
 			WHERE id = $1
 		)
-	`, request.VehicleGroupID).Scan(&groupExists); err != nil {
-		return nil, fmt.Errorf("validate vehicle group %d for body analogues: %w", request.VehicleGroupID, err)
+	`, groupID).Scan(&groupExists); err != nil {
+		return nil, fmt.Errorf("validate vehicle group %d for body analogues: %w", groupID, err)
 	}
 	if !groupExists {
 		return nil, webapp.NotFound(
 			"vehicle group not found",
-			map[string]any{"id": request.VehicleGroupID},
+			map[string]any{"id": groupID},
 		)
 	}
 
@@ -220,9 +231,9 @@ func (s *VehicleGroupBodyService) AnalogueList(
 			source_variant.year_from,
 			source_variant.id,
 			body.id NULLS LAST
-	`, request.VehicleGroupID)
+	`, groupID)
 	if err != nil {
-		return nil, fmt.Errorf("query vehicle group %d body analogues: %w", request.VehicleGroupID, err)
+		return nil, fmt.Errorf("query vehicle group %d body analogues: %w", groupID, err)
 	}
 	defer rows.Close()
 
@@ -300,6 +311,7 @@ func (s *VehicleGroupBodyService) AnalogueList(
 		target := targets[targetVariantID]
 		compactParts := make([]string, 0, len(target.SourceOrder))
 		vehicles := make([]string, 0)
+		photoVehicles := make([]models.VehicleGroupPhotoVehicle, 0)
 		vehicleSeen := make(map[string]struct{})
 
 		for _, sourceVariantID := range target.SourceOrder {
@@ -312,6 +324,12 @@ func (s *VehicleGroupBodyService) AnalogueList(
 				if description == "" {
 					continue
 				}
+				photoVehicles = append(photoVehicles, models.VehicleGroupPhotoVehicle{
+					ID: body.ID, SourceVariantID: source.ID, SourceVehicleGroupID: source.VehicleGroupID,
+					Name: description, CarName: compactWhitespace(source.BrandName + " " + source.ModelName),
+					RussianName: compactWhitespace(source.BrandNameRus + " " + source.ModelNameRus),
+					YearFrom:    body.YearFrom, YearTo: body.YearTo,
+				})
 				key := strings.ToLower(description)
 				if _, exists := vehicleSeen[key]; exists {
 					continue
@@ -325,6 +343,7 @@ func (s *VehicleGroupBodyService) AnalogueList(
 			VehicleGroupVariantID: targetVariantID,
 			Analogue:              strings.Join(compactParts, " / "),
 			Vehicles:              vehicles,
+			PhotoVehicles:         photoVehicles,
 		})
 	}
 

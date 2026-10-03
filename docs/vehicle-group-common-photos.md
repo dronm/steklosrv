@@ -1,6 +1,6 @@
 # Vehicle-group common photos
 
-Migration 155 adds three group-level photo slots. The Photo tab displays them once in **ОБЩИЕ ФОТО ДЛЯ ВСЕХ ПРЕФИКСОВ**, independently of the prefix variants. Prefix groups start folded when the tab opens or reopens.
+Migration 155 adds three group-level photo slots. The Photo tab displays them once in **ОБЩИЕ ФОТО ДЛЯ ВСЕХ АВТОМОБИЛЕЙ**, independently of the per-vehicle blocks. Vehicle blocks start folded when the tab opens or reopens.
 
 | Slot | GUI section | Default source |
 | --- | --- | --- |
@@ -14,7 +14,7 @@ Automatic sources use the item's meaning, rather than its carousel position or o
 
 ## Photo-bank templates and rendering
 
-Each slot has a **Логотип** checkbox. With the checkbox enabled the server resolves bank code `logo_template` and applies the same deterministic frame renderer used by **ФОТО АВТО (справочник)** and **ФОТО АВТО (клиенты)**. With it disabled, the source is saved unchanged. The checkbox is saved with the processed photo and restored when the group is loaded. See [predefined templates](vehicle-group-predefined-photo-templates.md) and [subgroup rendering](vehicle-group-subgroup-rendering.md) for transparency, layout and deployment requirements.
+Each slot has a **Логотип** checkbox. With the checkbox enabled the server resolves bank code `logo_template` and applies the same deterministic frame renderer used by **ФОТО АВТО (справочник)** and **ФОТО АВТО (клиенты)**. With it disabled, the source is saved unchanged. The checkbox is saved with the processed photo and restored when the group is loaded. See [predefined templates](vehicle-group-predefined-photo-templates.md) and [photo rendering](vehicle-group-photo-rendering.md) for transparency, layout and deployment requirements.
 
 Artwork and logos, including «100% японское качество», belong to the predefined template. The description from the workbook is shown to the operator; the handler does not add brand-specific artwork separately.
 
@@ -24,10 +24,10 @@ Artwork and logos, including «100% японское качество», belong 
 - `POST /api/vehicle-groups/{vehicleGroupID}/photos/common/{slot}/process` accepts multipart `file` or positive `source_item_id`, plus `logo=true|false`, with `vehicleGroup.update` permission.
 - `DELETE /api/vehicle-groups/{vehicleGroupID}/photos/common/{slot}` removes the saved result with `vehicleGroup.update` permission.
 
-Requests have no variant ID or text fields. AGC source IDs must belong to the requested group and have the slot's expected `R` or `O` meaning. The service validates template/source availability, renders through the shared photo pipeline, and replaces the saved slot only after success. Existing main-photo sources continue to require `F`.
+Requests have no vehicle ID or text fields. AGC source IDs must belong to the requested group and have the slot's expected `R` or `O` meaning. The service validates template/source availability, renders through the shared photo pipeline, and replaces the saved slot only after success. Existing main-photo sources continue to require `F`.
 
 `vehicle_group_common_photos` has one row per group and slot, with the generated media asset, optional template code and generation timestamp. Group deletion cascades to these rows. Referenced assets and templates cannot be deleted while in use. Reprocessing or deleting a result cleans up its generated asset while retaining the source bank and AGC images.
 
 Migration 156 also records the AGC source item on each result for the [Photo-tab usage summary](vehicle-group-photo-agc-usage.md).
 
-Apply migrations through 157 before deploying these handlers.
+Apply migrations through 158 before deploying these handlers.

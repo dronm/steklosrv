@@ -87,7 +87,7 @@ func New(config Config) (*Renderer, error) {
 		config.PythonPath = "python3"
 	}
 	if config.ScriptsDir == "" {
-		config.ScriptsDir = "scripts/subgroup_photos"
+		config.ScriptsDir = "scripts/vehicle_group_photos"
 	}
 	if config.Timeout == 0 {
 		config.Timeout = 120 * time.Second

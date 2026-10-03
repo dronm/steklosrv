@@ -12,29 +12,29 @@ import (
 	"github.com/dronm/webapp"
 )
 
-func vehicleGroupSubgroupPhotoRoutes(api *webapp.Group) {
-	api.GET("/vehicle-groups/{vehicleGroupID}/photos/subgroups",
-		webapp.WithName("vehicleGroupPhoto.subgroups"), webapp.WithPermission("vehicleGroup.detail"),
-		webapp.WithService("VehicleGroupPhoto", "Subgroups"), webapp.WithBinder(webapp.PathValueBinder[int]("vehicleGroupID")))
-	api.POST("/vehicle-groups/{vehicleGroupID}/photos/subgroups/{variantID}/{slot}/process",
-		webapp.WithName("vehicleGroupPhoto.subgroupProcess"), webapp.WithPermission("vehicleGroup.update"),
-		webapp.WithTimeout(400*time.Second), webapp.WithService("VehicleGroupPhoto", "SubgroupProcess"), webapp.WithBinder(vehicleGroupSubgroupPhotoBinder(true)))
-	api.DELETE("/vehicle-groups/{vehicleGroupID}/photos/subgroups/{variantID}/{slot}",
-		webapp.WithName("vehicleGroupPhoto.subgroupDelete"), webapp.WithPermission("vehicleGroup.update"),
-		webapp.WithService("VehicleGroupPhoto", "SubgroupDelete"), webapp.WithBinder(vehicleGroupSubgroupPhotoBinder(false)))
+func vehicleGroupVehiclePhotoRoutes(api *webapp.Group) {
+	api.GET("/vehicle-groups/{vehicleGroupID}/photos/vehicles",
+		webapp.WithName("vehicleGroupPhoto.vehicles"), webapp.WithPermission("vehicleGroup.detail"),
+		webapp.WithService("VehicleGroupPhoto", "VehiclePhotos"), webapp.WithBinder(webapp.PathValueBinder[int]("vehicleGroupID")))
+	api.POST("/vehicle-groups/{vehicleGroupID}/photos/vehicles/{vehicleID}/{slot}/process",
+		webapp.WithName("vehicleGroupPhoto.vehicleProcess"), webapp.WithPermission("vehicleGroup.update"),
+		webapp.WithTimeout(400*time.Second), webapp.WithService("VehicleGroupPhoto", "VehicleProcess"), webapp.WithBinder(vehicleGroupVehiclePhotoBinder(true)))
+	api.DELETE("/vehicle-groups/{vehicleGroupID}/photos/vehicles/{vehicleID}/{slot}",
+		webapp.WithName("vehicleGroupPhoto.vehicleDelete"), webapp.WithPermission("vehicleGroup.update"),
+		webapp.WithService("VehicleGroupPhoto", "VehicleDelete"), webapp.WithBinder(vehicleGroupVehiclePhotoBinder(false)))
 }
 
-func vehicleGroupSubgroupPhotoBinder(process bool) webapp.Binder {
+func vehicleGroupVehiclePhotoBinder(process bool) webapp.Binder {
 	return func(r *http.Request) (any, error) {
 		groupID, err := vehicleGroupIDFromRequest(r)
 		if err != nil {
 			return nil, err
 		}
-		variantID, err := strconv.Atoi(r.PathValue("variantID"))
-		if err != nil || variantID <= 0 {
-			return nil, webapp.BadRequest("subgroup id must be positive", nil)
+		vehicleID, err := strconv.Atoi(r.PathValue("vehicleID"))
+		if err != nil || vehicleID <= 0 {
+			return nil, webapp.BadRequest("vehicle id must be positive", nil)
 		}
-		input := services.VehicleGroupSubgroupPhotoInput{GroupID: groupID, VariantID: variantID, Slot: r.PathValue("slot")}
+		input := services.VehicleGroupEditablePhotoInput{GroupID: groupID, VehicleID: vehicleID, Slot: r.PathValue("slot")}
 		if !process {
 			return input, nil
 		}
@@ -42,7 +42,7 @@ func vehicleGroupSubgroupPhotoBinder(process bool) webapp.Binder {
 	}
 }
 
-func editablePhotoMultipart(r *http.Request, input services.VehicleGroupSubgroupPhotoInput, requireTexts bool) (any, error) {
+func editablePhotoMultipart(r *http.Request, input services.VehicleGroupEditablePhotoInput, requireTexts bool) (any, error) {
 	var err error
 	// Bound the entire multipart request before parsing, including text fields.
 	r.Body = http.MaxBytesReader(nil, r.Body, 26<<20)

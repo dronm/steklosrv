@@ -51,8 +51,8 @@ func TestCommonPhotoMultipartBinder(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			input := value.(services.VehicleGroupSubgroupPhotoInput)
-			if input.GroupID != 7 || input.VariantID != 0 || input.Slot != test.slot || len(input.Texts) != 5 || !input.Logo || input.TemplateCode != nil {
+			input := value.(services.VehicleGroupEditablePhotoInput)
+			if input.GroupID != 7 || input.VehicleID != 0 || input.Slot != test.slot || len(input.Texts) != 5 || !input.Logo || input.TemplateCode != nil {
 				t.Fatalf("unexpected common photo input: %+v", input)
 			}
 			if closer, ok := input.Upload.Reader.(io.Closer); ok {

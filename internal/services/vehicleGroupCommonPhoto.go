@@ -86,8 +86,8 @@ func (s *VehicleGroupPhotoService) Common(ctx context.Context, groupID int) (*mo
 	return result, rows.Err()
 }
 
-func (s *VehicleGroupPhotoService) CommonProcess(ctx context.Context, input VehicleGroupSubgroupPhotoInput) (*models.VehicleGroupCommonPhotos, error) {
-	if _, common := commonPhotoMeaning(input.Slot); !common || input.VariantID != 0 {
+func (s *VehicleGroupPhotoService) CommonProcess(ctx context.Context, input VehicleGroupEditablePhotoInput) (*models.VehicleGroupCommonPhotos, error) {
+	if _, common := commonPhotoMeaning(input.Slot); !common || input.VehicleID != 0 {
 		return nil, webapp.BadRequest("unknown common photo slot", nil)
 	}
 	input.Texts = []string{"", "", "", "", ""}
@@ -97,8 +97,8 @@ func (s *VehicleGroupPhotoService) CommonProcess(ctx context.Context, input Vehi
 	return s.Common(ctx, input.GroupID)
 }
 
-func (s *VehicleGroupPhotoService) CommonDelete(ctx context.Context, input VehicleGroupSubgroupPhotoInput) (*models.VehicleGroupCommonPhotos, error) {
-	if _, common := commonPhotoMeaning(input.Slot); !common || input.VariantID != 0 {
+func (s *VehicleGroupPhotoService) CommonDelete(ctx context.Context, input VehicleGroupEditablePhotoInput) (*models.VehicleGroupCommonPhotos, error) {
+	if _, common := commonPhotoMeaning(input.Slot); !common || input.VehicleID != 0 {
 		return nil, webapp.BadRequest("unknown common photo slot", nil)
 	}
 	if _, err := s.Common(ctx, input.GroupID); err != nil {
@@ -118,7 +118,7 @@ func (s *VehicleGroupPhotoService) CommonDelete(ctx context.Context, input Vehic
 		return nil, err
 	}
 	if previousID != "" {
-		s.cleanupSubgroupPhotoAsset(previousID)
+		s.cleanupGeneratedPhotoAsset(previousID)
 	}
 	return s.Common(ctx, input.GroupID)
 }

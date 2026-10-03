@@ -13,66 +13,66 @@ import (
 	"github.com/dronm/steklomarket/pkg/photocompose"
 )
 
-func TestSubgroupPhotoValidation(t *testing.T) {
-	base := VehicleGroupSubgroupPhotoInput{GroupID: 1, VariantID: 2, Slot: "main", Texts: []string{"", "", "", "", ""}}
-	if err := validateSubgroupPhotoInput(base); err != nil {
+func TestEditablePhotoValidation(t *testing.T) {
+	base := VehicleGroupEditablePhotoInput{GroupID: 1, VehicleID: 2, Slot: "main", Texts: []string{"", "", "", "", ""}}
+	if err := validateEditablePhotoInput(base); err != nil {
 		t.Fatal(err)
 	}
-	for _, change := range []func(*VehicleGroupSubgroupPhotoInput){
-		func(v *VehicleGroupSubgroupPhotoInput) { v.GroupID = 0 },
-		func(v *VehicleGroupSubgroupPhotoInput) { v.VariantID = -1 },
-		func(v *VehicleGroupSubgroupPhotoInput) { v.Slot = "comparison" },
-		func(v *VehicleGroupSubgroupPhotoInput) { v.Slot = "customer"; v.SourceItemID = 12 },
-		func(v *VehicleGroupSubgroupPhotoInput) { value := "Invalid/code"; v.TemplateCode = &value },
-		func(v *VehicleGroupSubgroupPhotoInput) { v.Texts = []string{"unexpected"} },
-		func(v *VehicleGroupSubgroupPhotoInput) {
+	for _, change := range []func(*VehicleGroupEditablePhotoInput){
+		func(v *VehicleGroupEditablePhotoInput) { v.GroupID = 0 },
+		func(v *VehicleGroupEditablePhotoInput) { v.VehicleID = -1 },
+		func(v *VehicleGroupEditablePhotoInput) { v.Slot = "comparison" },
+		func(v *VehicleGroupEditablePhotoInput) { v.Slot = "customer"; v.SourceItemID = 12 },
+		func(v *VehicleGroupEditablePhotoInput) { value := "Invalid/code"; v.TemplateCode = &value },
+		func(v *VehicleGroupEditablePhotoInput) { v.Texts = []string{"unexpected"} },
+		func(v *VehicleGroupEditablePhotoInput) {
 			v.Texts = []string{strings.Repeat("я", 4001), "", "", "", ""}
 		},
 	} {
 		v := base
 		change(&v)
-		if err := validateSubgroupPhotoInput(v); err == nil {
+		if err := validateEditablePhotoInput(v); err == nil {
 			t.Fatalf("accepted invalid input: %+v", v)
 		}
 	}
 }
 
-func TestSubgroupPhotoTemplateContentType(t *testing.T) {
+func TestEditablePhotoTemplateContentType(t *testing.T) {
 	for _, contentType := range []string{"image/png", "image/jpeg", "image/webp", "image/gif", "IMAGE/PNG", "image/png; charset=binary"} {
-		if err := validateSubgroupPhotoTemplateContentType(contentType); err != nil {
+		if err := validateEditablePhotoTemplateContentType(contentType); err != nil {
 			t.Fatalf("rejected supported template image %q: %v", contentType, err)
 		}
 	}
 	for _, contentType := range []string{"", "application/pdf", "image/svg+xml", "application/octet-stream", "image/tiff", "image/png; bad"} {
-		if err := validateSubgroupPhotoTemplateContentType(contentType); err == nil {
+		if err := validateEditablePhotoTemplateContentType(contentType); err == nil {
 			t.Fatalf("accepted unsupported template %q", contentType)
 		}
 	}
 }
 
-func TestSubgroupPhotoProcessTemplateRequirement(t *testing.T) {
-	base := VehicleGroupSubgroupPhotoInput{GroupID: 1, VariantID: 2, Slot: "main", Texts: []string{"", "", "", "", ""}}
-	if err := validateSubgroupPhotoProcessInput(base); err != nil {
+func TestEditablePhotoProcessTemplateRequirement(t *testing.T) {
+	base := VehicleGroupEditablePhotoInput{GroupID: 1, VehicleID: 2, Slot: "main", Texts: []string{"", "", "", "", ""}}
+	if err := validateEditablePhotoProcessInput(base); err != nil {
 		t.Fatalf("main photo requires a client-selected template: %v", err)
 	}
 	// Main photo processing resolves the predefined template on the server.
-	if err := validateSubgroupPhotoInput(VehicleGroupSubgroupPhotoInput{GroupID: 1, VariantID: 2, Slot: "main"}); err != nil {
+	if err := validateEditablePhotoInput(VehicleGroupEditablePhotoInput{GroupID: 1, VehicleID: 2, Slot: "main"}); err != nil {
 		t.Fatalf("main photo delete requires a template: %v", err)
 	}
 	for _, slot := range []string{"catalog", "customer"} {
 		input := base
 		input.Slot = slot
-		if err := validateSubgroupPhotoProcessInput(input); err != nil {
+		if err := validateEditablePhotoProcessInput(input); err != nil {
 			t.Fatalf("%s must allow no decoration: %v", slot, err)
 		}
 	}
 	code := "main_photo_blue"
 	base.TemplateCode = &code
-	if err := validateSubgroupPhotoProcessInput(base); err != nil {
+	if err := validateEditablePhotoProcessInput(base); err != nil {
 		t.Fatalf("main photo with a template was rejected: %v", err)
 	}
 	base.Texts = nil
-	if err := validateSubgroupPhotoProcessInput(base); err == nil {
+	if err := validateEditablePhotoProcessInput(base); err == nil {
 		t.Fatal("process accepted missing text fields")
 	}
 }
@@ -98,7 +98,7 @@ func TestPredefinedPhotoTemplates(t *testing.T) {
 	}
 }
 
-func TestSnapshotSubgroupPhotoBoundsAndChecksums(t *testing.T) {
+func TestSnapshotEditablePhotoBoundsAndChecksums(t *testing.T) {
 	for _, test := range []struct {
 		name      string
 		data      string
@@ -118,7 +118,7 @@ func TestSnapshotSubgroupPhotoBoundsAndChecksums(t *testing.T) {
 				cancel()
 			}
 			filename := filepath.Join(t.TempDir(), "source")
-			digest, err := snapshotSubgroupPhoto(ctx, strings.NewReader(test.data), filename, test.limit)
+			digest, err := snapshotPhotoInput(ctx, strings.NewReader(test.data), filename, test.limit)
 			if (err != nil) != test.wantError {
 				t.Fatalf("digest=%s err=%v", digest, err)
 			}
@@ -136,7 +136,7 @@ func TestSnapshotSubgroupPhotoBoundsAndChecksums(t *testing.T) {
 	}
 }
 
-func TestSubgroupRenderErrorsAreActionableRussian(t *testing.T) {
+func TestEditableRenderErrorsAreActionableRussian(t *testing.T) {
 	for _, test := range []struct{ code, expected string }{
 		{"TEMPLATE_OPAQUE", "прозрачную область"},
 		{"MAIN_TEMPLATE_SIZE", "1200 × 1600"},
@@ -146,7 +146,7 @@ func TestSubgroupRenderErrorsAreActionableRussian(t *testing.T) {
 		{"INVALID_IMAGE", "исправное изображение"},
 		{"RENDER_UNAVAILABLE", "Python, ImageMagick"},
 	} {
-		err := subgroupPhotoRenderError(&photocompose.RenderError{Code: test.code, Message: "internal secret /private/path --keep-background", Cause: errors.New("script failure")})
+		err := editablePhotoRenderError(&photocompose.RenderError{Code: test.code, Message: "internal secret /private/path --keep-background", Cause: errors.New("script failure")})
 		if !strings.Contains(err.Error(), test.expected) || strings.Contains(err.Error(), "/private/path") || strings.Contains(err.Error(), "--keep-background") {
 			t.Fatalf("code=%s error=%v", test.code, err)
 		}

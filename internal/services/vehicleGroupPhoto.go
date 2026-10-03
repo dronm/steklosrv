@@ -327,12 +327,12 @@ func (s *VehicleGroupPhotoService) Process(ctx context.Context, input models.Veh
 	}
 	if err != nil {
 		if createdAssetID != "" {
-			s.cleanupSubgroupPhotoAsset(createdAssetID)
+			s.cleanupGeneratedPhotoAsset(createdAssetID)
 		}
 		return nil, err
 	}
 	if generatedGroupPhoto(previousKind) && previousID != "" && previousID != assetID {
-		s.cleanupSubgroupPhotoAsset(previousID)
+		s.cleanupGeneratedPhotoAsset(previousID)
 	}
 	return s.Detail(ctx, input.VehicleGroupID)
 }
@@ -375,7 +375,7 @@ func (s *VehicleGroupPhotoService) Delete(ctx context.Context, input models.Vehi
 		return nil, fmt.Errorf("clear photo slot: %w", err)
 	}
 	if generatedGroupPhoto(oldKind) && oldID != "" {
-		s.cleanupSubgroupPhotoAsset(oldID)
+		s.cleanupGeneratedPhotoAsset(oldID)
 	}
 	return s.Detail(ctx, input.VehicleGroupID)
 }

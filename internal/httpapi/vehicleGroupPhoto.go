@@ -13,7 +13,7 @@ import (
 )
 
 func vehicleGroupPhotoRoutes(api *webapp.Group) {
-	vehicleGroupSubgroupPhotoRoutes(api)
+	vehicleGroupVehiclePhotoRoutes(api)
 	vehicleGroupCommonPhotoRoutes(api)
 	api.GET(
 		"/vehicle-groups/{vehicleGroupID}/photos",

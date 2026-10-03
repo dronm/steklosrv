@@ -32,7 +32,7 @@ func vehicleGroupCommonPhotoBinder(process bool) webapp.Binder {
 		default:
 			return nil, webapp.BadRequest("unknown common photo slot", nil)
 		}
-		input := services.VehicleGroupSubgroupPhotoInput{GroupID: groupID, Slot: slot}
+		input := services.VehicleGroupEditablePhotoInput{GroupID: groupID, Slot: slot}
 		if !process {
 			return input, nil
 		}

@@ -12,4 +12,6 @@ type VehicleGroupBodyAnalogue struct {
 	VehicleGroupVariantID int      `json:"vehicle_group_variant_id"`
 	Analogue              string   `json:"analogue"`
 	Vehicles              []string `json:"vehicles"`
+	// PhotoVehicles shares the expanded Bodies projection without changing its API.
+	PhotoVehicles []VehicleGroupPhotoVehicle `json:"-"`
 }

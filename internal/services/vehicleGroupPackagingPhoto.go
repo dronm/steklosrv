@@ -42,8 +42,8 @@ func (s *VehicleGroupPhotoService) savePhotoSettings(ctx context.Context, conn p
 }
 
 type packagingPhotoInputs struct {
-	Source   subgroupPhotoTemplate
-	Template subgroupPhotoTemplate
+	Source   editablePhotoTemplate
+	Template editablePhotoTemplate
 }
 
 func generatedGroupPhoto(kind string) bool {
@@ -52,14 +52,14 @@ func generatedGroupPhoto(kind string) bool {
 
 func (s *VehicleGroupPhotoService) composePackagingPhoto(ctx context.Context, groupID int, source vehiclePhotoBankSource) (MediaAssetUploadFileInput, *packagingPhotoInputs, error) {
 	var upload MediaAssetUploadFileInput
-	template, err := s.resolveSubgroupPhotoTemplate(ctx, predefinedPhotoTemplate("packaging", true))
+	template, err := s.resolveEditablePhotoTemplate(ctx, predefinedPhotoTemplate("packaging", true))
 	if err != nil {
 		return upload, nil, err
 	}
 	if template == nil {
-		return upload, nil, subgroupPhotoTemplateUnavailable("logo_template")
+		return upload, nil, editablePhotoTemplateUnavailable("logo_template")
 	}
-	photo, err := s.resolveSubgroupPhotoTemplate(ctx, &source.Code)
+	photo, err := s.resolveEditablePhotoTemplate(ctx, &source.Code)
 	if err != nil {
 		return upload, nil, err
 	}
@@ -76,12 +76,12 @@ func (s *VehicleGroupPhotoService) composePackagingPhoto(ctx context.Context, gr
 	if limit <= 0 || limit > photocompose.MaxFileBytes {
 		limit = photocompose.MaxFileBytes
 	}
-	for index, entry := range []*subgroupPhotoTemplate{photo, template} {
+	for index, entry := range []*editablePhotoTemplate{photo, template} {
 		file, err := os.Open(entry.LocalPath)
 		if err != nil {
-			return upload, nil, subgroupPhotoTemplateUnavailable(entry.Code)
+			return upload, nil, editablePhotoTemplateUnavailable(entry.Code)
 		}
-		digest, err := snapshotSubgroupPhoto(ctx, file, paths[index], limit)
+		digest, err := snapshotPhotoInput(ctx, file, paths[index], limit)
 		file.Close()
 		if err != nil {
 			return upload, nil, err
@@ -90,7 +90,7 @@ func (s *VehicleGroupPhotoService) composePackagingPhoto(ctx context.Context, gr
 			return upload, nil, webapp.BadRequest("Изображение из фотобанка изменилось. Повторите загрузку.", nil)
 		}
 	}
-	rendering := s.ImagesConfig.VehicleGroupPhotos.SubgroupRendering
+	rendering := s.ImagesConfig.VehicleGroupPhotos.PhotoRendering
 	timeout, err := rendering.TimeoutDuration()
 	if err != nil {
 		return upload, nil, err
@@ -113,7 +113,7 @@ func (s *VehicleGroupPhotoService) composePackagingPhoto(ctx context.Context, gr
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 			return upload, nil, err
 		}
-		return upload, nil, subgroupPhotoRenderError(err)
+		return upload, nil, editablePhotoRenderError(err)
 	}
 	upload = MediaAssetUploadFileInput{
 		Name: fmt.Sprintf("Packaging for vehicle group %d", groupID), IsActive: true,
@@ -132,8 +132,8 @@ func (s *VehicleGroupPhotoService) composePackagingPhoto(ctx context.Context, gr
 }
 
 func (s *VehicleGroupPhotoService) verifyPackagingInputs(ctx context.Context, tx ds.Tx, inputs *packagingPhotoInputs) error {
-	for _, expected := range []subgroupPhotoTemplate{inputs.Source, inputs.Template} {
-		var current subgroupPhotoTemplate
+	for _, expected := range []editablePhotoTemplate{inputs.Source, inputs.Template} {
+		var current editablePhotoTemplate
 		var active bool
 		err := tx.QueryRow(ctx, `
 			SELECT e.media_asset_id, a.checksum_sha256, a.stored_path, a.content_type,
