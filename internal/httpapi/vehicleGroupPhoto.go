@@ -14,6 +14,7 @@ import (
 
 func vehicleGroupPhotoRoutes(api *webapp.Group) {
 	vehicleGroupSubgroupPhotoRoutes(api)
+	vehicleGroupCommonPhotoRoutes(api)
 	api.GET(
 		"/vehicle-groups/{vehicleGroupID}/photos",
 		webapp.WithName("vehicleGroupPhoto.detail"),
@@ -57,9 +58,9 @@ func vehicleGroupPhotoSettingsBinder() webapp.Binder {
 			return nil, fmt.Errorf("decode photo settings: %w", err)
 		}
 		if body.Logo == nil {
-			return nil, webapp.BadRequest("logo is required", nil)
+			return nil, webapp.BadRequest("logo setting is required", nil)
 		}
-		return models.VehicleGroupPhotoSettingsRequest{VehicleGroupID: id, Logo: *body.Logo}, nil
+		return models.VehicleGroupPhotoSettingsRequest{VehicleGroupID: id, Logo: body.Logo}, nil
 	}
 }
 

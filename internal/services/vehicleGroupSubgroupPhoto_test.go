@@ -52,10 +52,10 @@ func TestSubgroupPhotoTemplateContentType(t *testing.T) {
 
 func TestSubgroupPhotoProcessTemplateRequirement(t *testing.T) {
 	base := VehicleGroupSubgroupPhotoInput{GroupID: 1, VariantID: 2, Slot: "main", Texts: []string{"", "", "", "", ""}}
-	if err := validateSubgroupPhotoProcessInput(base); err == nil {
-		t.Fatal("main photo process accepted no template")
+	if err := validateSubgroupPhotoProcessInput(base); err != nil {
+		t.Fatalf("main photo requires a client-selected template: %v", err)
 	}
-	// Old records can still be removed without a template; only Process requires one.
+	// Main photo processing resolves the predefined template on the server.
 	if err := validateSubgroupPhotoInput(VehicleGroupSubgroupPhotoInput{GroupID: 1, VariantID: 2, Slot: "main"}); err != nil {
 		t.Fatalf("main photo delete requires a template: %v", err)
 	}
@@ -77,18 +77,24 @@ func TestSubgroupPhotoProcessTemplateRequirement(t *testing.T) {
 	}
 }
 
-func TestNormalizeSubgroupPhotoTemplateCode(t *testing.T) {
-	if got := normalizeSubgroupPhotoTemplateCode(nil); got != nil {
-		t.Fatalf("nil template normalized to %v", got)
-	}
-	for _, input := range []string{"", "  \t "} {
-		if got := normalizeSubgroupPhotoTemplateCode(&input); got != nil {
-			t.Fatalf("blank template normalized to %v", got)
+func TestPredefinedPhotoTemplates(t *testing.T) {
+	for _, slot := range []string{"main", "catalog", "customer", "options_external", "glass_inside", "options_inside", "packaging"} {
+		for _, logo := range []bool{false, true} {
+			code := predefinedPhotoTemplate(slot, logo)
+			expected := ""
+			if slot == "main" {
+				expected = "main_template"
+			} else if logo {
+				expected = "logo_template"
+			}
+			if expected == "" {
+				if code != nil {
+					t.Fatalf("%s with logo disabled resolved a template", slot)
+				}
+			} else if code == nil || *code != expected {
+				t.Fatalf("%s logo=%v resolved %v, expected %s", slot, logo, code, expected)
+			}
 		}
-	}
-	input := " \t main_photo_blue \n"
-	if got := normalizeSubgroupPhotoTemplateCode(&input); got == nil || *got != "main_photo_blue" {
-		t.Fatalf("template code was not trimmed: %v", got)
 	}
 }
 

@@ -26,12 +26,13 @@ type VehicleGroupPhotos struct {
 	Logo                bool                             `json:"logo"`
 	Comparison          *VehicleGroupPhotoSlot           `json:"comparison"`
 	Packaging           *VehicleGroupPhotoSlot           `json:"packaging"`
+	Certificate         *VehicleGroupPhotoSlot           `json:"certificate"`
 	CertificateBindings []VehicleGroupCertificateBinding `json:"certificate_bindings"`
 }
 
 type VehicleGroupPhotoSettingsRequest struct {
-	VehicleGroupID int  `json:"-"`
-	Logo           bool `json:"logo"`
+	VehicleGroupID int   `json:"-"`
+	Logo           *bool `json:"logo"`
 }
 
 type VehicleGroupPhotoActionRequest struct {

@@ -16,6 +16,7 @@ func TestSubgroupPhotoMultipartBinder(t *testing.T) {
 		writer := multipart.NewWriter(&body)
 		writer.WriteField("texts", `["лобовое стекло","Toyota Camry XV70","2017-24","(Тойота Камри)","опции"]`)
 		writer.WriteField("template_code", "  main_photo_blue  ")
+		writer.WriteField("logo", "false")
 		if dual {
 			writer.WriteField("source_item_id", "10")
 		}
@@ -38,7 +39,7 @@ func TestSubgroupPhotoMultipartBinder(t *testing.T) {
 			t.Fatal(err)
 		}
 		input := bound.(services.VehicleGroupSubgroupPhotoInput)
-		if input.GroupID != 1 || input.VariantID != 2 || input.TemplateCode == nil || *input.TemplateCode != "main_photo_blue" || len(input.Texts) != 5 || input.Upload.Reader == nil {
+		if input.GroupID != 1 || input.VariantID != 2 || input.TemplateCode != nil || input.Logo || len(input.Texts) != 5 || input.Upload.Reader == nil {
 			t.Fatalf("invalid bound input: %+v", input)
 		}
 		if closer, ok := input.Upload.Reader.(io.Closer); ok {
@@ -47,12 +48,12 @@ func TestSubgroupPhotoMultipartBinder(t *testing.T) {
 	}
 }
 
-func TestSubgroupPhotoMultipartBinderOptionalTemplate(t *testing.T) {
-	for _, code := range []string{"", "  \t "} {
+func TestSubgroupPhotoMultipartBinderLogo(t *testing.T) {
+	for _, value := range []string{"", "true", "false", "1", "invalid"} {
 		var body bytes.Buffer
 		writer := multipart.NewWriter(&body)
 		writer.WriteField("texts", `["", "", "", "", ""]`)
-		writer.WriteField("template_code", code)
+		writer.WriteField("logo", value)
 		writer.Close()
 		request := httptest.NewRequest("POST", "/", &body)
 		request.Header.Set("Content-Type", writer.FormDataContentType())
@@ -60,11 +61,17 @@ func TestSubgroupPhotoMultipartBinderOptionalTemplate(t *testing.T) {
 		request.SetPathValue("variantID", "2")
 		request.SetPathValue("slot", "catalog")
 		bound, err := vehicleGroupSubgroupPhotoBinder(true)(request)
+		if value == "1" || value == "invalid" {
+			if err == nil {
+				t.Fatal("non-boolean logo accepted")
+			}
+			continue
+		}
 		if err != nil {
 			t.Fatal(err)
 		}
-		if input := bound.(services.VehicleGroupSubgroupPhotoInput); input.TemplateCode != nil {
-			t.Fatalf("blank template was not normalized to nil: %+v", input)
+		if input := bound.(services.VehicleGroupSubgroupPhotoInput); input.TemplateCode != nil || input.Logo != (value == "true") {
+			t.Fatalf("logo or server-only template incorrectly bound: %+v", input)
 		}
 	}
 }

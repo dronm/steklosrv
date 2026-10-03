@@ -38,39 +38,55 @@ func vehicleGroupSubgroupPhotoBinder(process bool) webapp.Binder {
 		if !process {
 			return input, nil
 		}
-		// Bound the entire multipart request before parsing, including text fields.
-		r.Body = http.MaxBytesReader(nil, r.Body, 26<<20)
-		if err := r.ParseMultipartForm(26 << 20); err != nil {
-			return nil, webapp.BadRequest("invalid or oversized photo upload", nil)
-		}
-		if r.MultipartForm != nil {
-			defer r.MultipartForm.RemoveAll()
-		}
+		return editablePhotoMultipart(r, input, true)
+	}
+}
+
+func editablePhotoMultipart(r *http.Request, input services.VehicleGroupSubgroupPhotoInput, requireTexts bool) (any, error) {
+	var err error
+	// Bound the entire multipart request before parsing, including text fields.
+	r.Body = http.MaxBytesReader(nil, r.Body, 26<<20)
+	if err := r.ParseMultipartForm(26 << 20); err != nil {
+		return nil, webapp.BadRequest("invalid or oversized photo upload", nil)
+	}
+	if r.MultipartForm != nil {
+		defer r.MultipartForm.RemoveAll()
+	}
+	if requireTexts {
 		if err := json.Unmarshal([]byte(r.FormValue("texts")), &input.Texts); err != nil || len(input.Texts) != 5 {
 			return nil, webapp.BadRequest("five photo text fields are required", nil)
 		}
-		if code := strings.TrimSpace(r.FormValue("template_code")); code != "" {
-			input.TemplateCode = &code
-		}
-		if raw := r.FormValue("source_item_id"); raw != "" {
-			input.SourceItemID, err = strconv.ParseInt(raw, 10, 64)
-			if err != nil || input.SourceItemID <= 0 {
-				return nil, webapp.BadRequest("front source id must be positive", nil)
-			}
-		}
-		file, header, err := r.FormFile("file")
-		if err == nil {
-			// The parser keeps files in memory within the same bound; the service closes this reader.
-			input.Upload = services.MediaAssetUploadFileInput{Reader: file, FileName: header.Filename, ContentType: header.Header.Get("Content-Type"), SizeBytes: header.Size}
-		} else if err != http.ErrMissingFile {
-			return nil, webapp.BadRequest("invalid photo file", nil)
-		}
-		if input.SourceItemID > 0 && input.Upload.Reader != nil {
-			if closer, ok := input.Upload.Reader.(io.Closer); ok {
-				closer.Close()
-			}
-			return nil, webapp.BadRequest("choose either a file or a front photo", nil)
-		}
-		return input, nil
+	} else {
+		input.Texts = []string{"", "", "", "", ""}
 	}
+	if raw := strings.TrimSpace(r.FormValue("logo")); raw != "" {
+		switch raw {
+		case "true":
+			input.Logo = true
+		case "false":
+			input.Logo = false
+		default:
+			return nil, webapp.BadRequest("logo must be true or false", nil)
+		}
+	}
+	if raw := r.FormValue("source_item_id"); raw != "" {
+		input.SourceItemID, err = strconv.ParseInt(raw, 10, 64)
+		if err != nil || input.SourceItemID <= 0 {
+			return nil, webapp.BadRequest("AGC source id must be positive", nil)
+		}
+	}
+	file, header, err := r.FormFile("file")
+	if err == nil {
+		// The parser keeps files in memory within the same bound; the service closes this reader.
+		input.Upload = services.MediaAssetUploadFileInput{Reader: file, FileName: header.Filename, ContentType: header.Header.Get("Content-Type"), SizeBytes: header.Size}
+	} else if err != http.ErrMissingFile {
+		return nil, webapp.BadRequest("invalid photo file", nil)
+	}
+	if input.SourceItemID > 0 && input.Upload.Reader != nil {
+		if closer, ok := input.Upload.Reader.(io.Closer); ok {
+			closer.Close()
+		}
+		return nil, webapp.BadRequest("choose either a file or an AGC photo", nil)
+	}
+	return input, nil
 }

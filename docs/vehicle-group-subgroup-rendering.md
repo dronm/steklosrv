@@ -1,18 +1,18 @@
 # Vehicle-group subgroup photo rendering
 
-Subgroup photos use the photo-bank references added in migration 153. Processing now creates the image before saving it. The existing frontend selectors and multipart API remain unchanged.
+Subgroup photos use [predefined photo-bank templates](vehicle-group-predefined-photo-templates.md) resolved on the server. Processing creates the image before saving it. Multipart requests send the logo checkbox instead of a template reference.
 
 | Section | Renderer | Template |
 | --- | --- | --- |
-| ГЛАВНОЕ ФОТО | Glass masking and the existing five text fields | Required 1200 × 1600 image using the tested main layout |
-| ФОТО АВТО (справочник) | Photograph fitted into a frame/logo canvas | Optional |
-| ФОТО АВТО (клиенты) | Same frame/logo renderer | Optional |
+| ГЛАВНОЕ ФОТО | Glass masking and the existing five text fields | `main_template`, required 1200 × 1600 image using the tested main layout |
+| ФОТО АВТО (справочник) | Photograph fitted into a frame/logo canvas | `logo_template` when Логотип is enabled |
+| ФОТО АВТО (клиенты) | Same frame/logo renderer | `logo_template` when Логотип is enabled |
 
-Rendered results are WebP. An empty template in either car-photo section keeps the uploaded image as before. Rendering uses Python's standard library and ImageMagick; it does not call AI.
+Rendered results are WebP. Disabling Логотип in either car-photo section keeps the uploaded image as before. Rendering uses Python's standard library and ImageMagick; it does not call AI.
 
 ## Main photo
 
-Upload the previously supplied `assets/template.png` to the photo bank and select that entry in **ГЛАВНОЕ ФОТО**. The fixed artwork, including «ОРИГИНАЛЬНЫЕ АВТОСТЁКЛА», belongs to the template image. The renderer supplies the glass and variable text.
+Upload the previously supplied `assets/template.png` to an active photo-bank entry with code `main_template`. The server always uses that entry for **ГЛАВНОЕ ФОТО**. The fixed artwork, including «ОРИГИНАЛЬНЫЕ АВТОСТЁКЛА», belongs to the template image. The renderer supplies the glass and variable text.
 
 The main renderer preserves the standalone script's tested layout, white-border background masking, alpha handling and bundled DejaVu fonts. Its five inputs remain glass type, car, years, Russian name and options. Text is fitted to the configured boxes; text that cannot fit produces an error rather than being silently cut. The template must be exactly 1200 × 1600 pixels. A custom main layout can change the boxes while retaining that canvas.
 
@@ -34,7 +34,7 @@ The default photo rectangle covers the whole canvas. Opaque template artwork can
 }
 ```
 
-Rectangle coordinates are fractions of the template canvas. For example, an opening inset by 8% on every side uses `{"x": 0.08, "y": 0.08, "width": 0.84, "height": 0.84}`. `template_layer: "background"` draws the template first and the photo over it, allowing opaque artwork with a configured opening. Background values are `white`, `black` or a six-digit hexadecimal color. This shared layout applies to both car-photo sections.
+Rectangle coordinates are fractions of the template canvas. For example, an opening inset by 8% on every side uses `{"x": 0.08, "y": 0.08, "width": 0.84, "height": 0.84}`. `template_layer: "background"` draws the template first and the photo over it, allowing opaque artwork with a configured opening. Background values are `white`, `black` or a six-digit hexadecimal color. This shared layout applies to both car-photo sections, packaging, and the [group-level common photos](vehicle-group-common-photos.md).
 
 ## Deployment
 
@@ -78,4 +78,4 @@ python3 scripts/subgroup_photos/render.py --mode frame --source car.jpg --templa
 
 The backend resolves the selected bank entry to its local media asset rather than fetching its public URL. It validates and snapshots the source/template before rendering and records rendering provenance on the generated asset. The selected entry must remain active and refer to the same asset/version when the result is saved. A failed rendering or stale template leaves the previously saved photo intact.
 
-The source preview on the right remains available after processing. Replacing or deleting a generated subgroup photo releases its generated asset; source bank assets and AGC carousel originals are retained. No additional migration is required beyond the previous template-selector migration 153.
+The source preview on the right remains available after processing. Replacing or deleting a generated subgroup photo releases its generated asset; source bank assets and AGC carousel originals are retained. Apply migration 157 for the current checkbox-based workflow.

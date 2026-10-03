@@ -84,7 +84,7 @@ func (s *VehicleGroupPhotoService) Detail(ctx context.Context, groupID int) (*mo
 		CertificateBindings: make([]models.VehicleGroupCertificateBinding, 0),
 	}
 	if err := conn.QueryRow(ctx, `
-		SELECT COALESCE(settings.logo, false)
+		SELECT COALESCE(settings.logo, false) AS logo
 		FROM public.vehicle_groups AS group_row
 		LEFT JOIN public.vehicle_group_photo_settings AS settings
 			ON settings.vehicle_group_id = group_row.id
@@ -123,6 +123,8 @@ func (s *VehicleGroupPhotoService) Detail(ctx context.Context, groupID int) (*mo
 			result.Comparison = &slot
 		case "packaging":
 			result.Packaging = &slot
+		case "certificate":
+			result.Certificate = &slot
 		}
 	}
 	if err := rows.Err(); err != nil {
@@ -191,16 +193,16 @@ func (s *VehicleGroupPhotoService) Settings(ctx context.Context, input models.Ve
 	if _, err := s.Detail(ctx, input.VehicleGroupID); err != nil {
 		return nil, err
 	}
+	if input.Logo == nil {
+		return nil, webapp.BadRequest("logo setting is required", nil)
+	}
 	poolConn, connID, err := s.DB.GetPrimary(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("get settings connection: %w", err)
 	}
-	defer s.DB.Release(poolConn, connID)
-	_, err = poolConn.Conn().Exec(ctx, `
-		INSERT INTO public.vehicle_group_photo_settings(vehicle_group_id, logo)
-		VALUES ($1, $2)
-		ON CONFLICT (vehicle_group_id) DO UPDATE SET logo = EXCLUDED.logo
-	`, input.VehicleGroupID, input.Logo)
+	// Release this connection before Detail acquires another one.
+	err = s.savePhotoSettings(ctx, poolConn.Conn(), input)
+	s.DB.Release(poolConn, connID)
 	if err != nil {
 		return nil, fmt.Errorf("save photo settings: %w", err)
 	}
@@ -226,7 +228,8 @@ func (s *VehicleGroupPhotoService) Process(ctx context.Context, input models.Veh
 	if err := validateVehicleGroupPhotoAction(input); err != nil {
 		return nil, err
 	}
-	if _, err := s.Detail(ctx, input.VehicleGroupID); err != nil {
+	state, err := s.Detail(ctx, input.VehicleGroupID)
+	if err != nil {
 		return nil, err
 	}
 
@@ -234,9 +237,15 @@ func (s *VehicleGroupPhotoService) Process(ctx context.Context, input models.Veh
 	var sourceKind string
 	var certificateFileName string
 	var certificateNumber, certificateSrc string
-	var err error
 	if input.Slot == "certificate" {
-		binding, loadErr := s.binding(ctx, input.VehicleGroupID, input.BindingID)
+		if input.BindingID == 0 && len(state.CertificateBindings) > 0 {
+			return nil, webapp.BadRequest("Выберите артикул для загрузки сертификата.", nil)
+		}
+		var binding vehiclePhotoBindingSource
+		var loadErr error
+		if input.BindingID > 0 {
+			binding, loadErr = s.binding(ctx, input.VehicleGroupID, input.BindingID)
+		}
 		if loadErr != nil {
 			return nil, loadErr
 		}
@@ -268,6 +277,19 @@ func (s *VehicleGroupPhotoService) Process(ctx context.Context, input models.Veh
 
 	assetID := source.AssetID
 	createdAssetID := ""
+	var packagingInputs *packagingPhotoInputs
+	if input.Slot == "packaging" && state.Logo {
+		var upload MediaAssetUploadFileInput
+		upload, packagingInputs, err = s.composePackagingPhoto(ctx, input.VehicleGroupID, source)
+		if err != nil {
+			return nil, err
+		}
+		asset, err := s.Assets.UploadFile(ctx, upload)
+		if err != nil {
+			return nil, fmt.Errorf("save framed packaging photo: %w", err)
+		}
+		assetID, createdAssetID, sourceKind = asset.ID, asset.ID, "framed_photo_bank"
+	}
 	if sourceKind == "agc_certificate" {
 		backgroundPath, err := safeVehiclePhotoFile(s.ImagesConfig.RootDir, source.StoredPath)
 		if err != nil {
@@ -298,19 +320,19 @@ func (s *VehicleGroupPhotoService) Process(ctx context.Context, input models.Veh
 		assetID, createdAssetID = asset.ID, asset.ID
 	}
 	var previousID, previousKind string
-	if input.Slot == "certificate" {
+	if input.Slot == "certificate" && input.BindingID > 0 {
 		previousID, previousKind, err = s.saveCertificateSlot(ctx, input.BindingID, assetID, source.Code, sourceKind, certificateNumber, certificateSrc)
 	} else {
-		previousID, previousKind, err = s.saveGroupSlot(ctx, input.VehicleGroupID, input.Slot, assetID, source.Code)
+		previousID, previousKind, err = s.saveGroupSlot(ctx, input.VehicleGroupID, input.Slot, assetID, source.Code, sourceKind, packagingInputs)
 	}
 	if err != nil {
 		if createdAssetID != "" {
-			s.tryDeleteGeneratedAsset(ctx, createdAssetID)
+			s.cleanupSubgroupPhotoAsset(createdAssetID)
 		}
 		return nil, err
 	}
-	if previousKind == "agc_certificate" && previousID != "" && previousID != assetID {
-		s.tryDeleteGeneratedAsset(ctx, previousID)
+	if generatedGroupPhoto(previousKind) && previousID != "" && previousID != assetID {
+		s.cleanupSubgroupPhotoAsset(previousID)
 	}
 	return s.Detail(ctx, input.VehicleGroupID)
 }
@@ -325,7 +347,7 @@ func (s *VehicleGroupPhotoService) Delete(ctx context.Context, input models.Vehi
 	if _, err := s.Detail(ctx, input.VehicleGroupID); err != nil {
 		return nil, err
 	}
-	if input.Slot == "certificate" {
+	if input.Slot == "certificate" && input.BindingID > 0 {
 		if _, err := s.binding(ctx, input.VehicleGroupID, input.BindingID); err != nil {
 			return nil, err
 		}
@@ -335,7 +357,7 @@ func (s *VehicleGroupPhotoService) Delete(ctx context.Context, input models.Vehi
 		return nil, fmt.Errorf("get photo delete connection: %w", err)
 	}
 	var oldID, oldKind string
-	if input.Slot == "certificate" {
+	if input.Slot == "certificate" && input.BindingID > 0 {
 		err = poolConn.Conn().QueryRow(ctx, `
 			DELETE FROM public.vehicle_group_certificate_photos
 			WHERE binding_id = $1
@@ -352,8 +374,8 @@ func (s *VehicleGroupPhotoService) Delete(ctx context.Context, input models.Vehi
 	if err != nil && !errors.Is(err, ds.ErrNoRows) {
 		return nil, fmt.Errorf("clear photo slot: %w", err)
 	}
-	if oldKind == "agc_certificate" && oldID != "" {
-		s.tryDeleteGeneratedAsset(ctx, oldID)
+	if generatedGroupPhoto(oldKind) && oldID != "" {
+		s.cleanupSubgroupPhotoAsset(oldID)
 	}
 	return s.Detail(ctx, input.VehicleGroupID)
 }
@@ -368,8 +390,8 @@ func validateVehicleGroupPhotoAction(input models.VehicleGroupPhotoActionRequest
 			return webapp.BadRequest("binding_id is only valid for certificate", nil)
 		}
 	case "certificate":
-		if input.BindingID <= 0 {
-			return webapp.BadRequest("certificate requires binding_id", nil)
+		if input.BindingID < 0 {
+			return webapp.BadRequest("binding_id cannot be negative", nil)
 		}
 	default:
 		return webapp.BadRequest("unknown photo slot", map[string]any{"slot": input.Slot})
@@ -461,14 +483,46 @@ func (s *VehicleGroupPhotoService) binding(ctx context.Context, groupID, binding
 	return source, nil
 }
 
-func (s *VehicleGroupPhotoService) saveGroupSlot(ctx context.Context, groupID int, slotName, assetID, sourceCode string) (string, string, error) {
+func (s *VehicleGroupPhotoService) saveGroupSlot(ctx context.Context, groupID int, slotName, assetID, sourceCode, sourceKind string, inputs *packagingPhotoInputs) (string, string, error) {
 	poolConn, connID, err := s.DB.GetPrimary(ctx)
 	if err != nil {
 		return "", "", fmt.Errorf("get group slot connection: %w", err)
 	}
 	defer s.DB.Release(poolConn, connID)
+	tx, err := poolConn.Conn().Begin(ctx)
+	if err != nil {
+		return "", "", err
+	}
+	defer tx.Rollback(ctx)
+	var id int
+	if err := tx.QueryRow(ctx, `SELECT id FROM public.vehicle_groups WHERE id = $1 FOR UPDATE`, groupID).Scan(&id); err != nil {
+		return "", "", err
+	}
+	if slotName == "certificate" {
+		var hasBindings bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM public.product_vehicle_groups WHERE vehicle_group_id = $1)`, groupID).Scan(&hasBindings); err != nil {
+			return "", "", err
+		}
+		if hasBindings {
+			return "", "", webapp.BadRequest("Выберите артикул для загрузки сертификата.", nil)
+		}
+	}
+	if inputs != nil {
+		if err := s.verifyPackagingInputs(ctx, tx, inputs); err != nil {
+			return "", "", err
+		}
+	}
+	if slotName == "packaging" {
+		var logo bool
+		if err := tx.QueryRow(ctx, `SELECT COALESCE((SELECT logo FROM public.vehicle_group_photo_settings WHERE vehicle_group_id = $1), false)`, groupID).Scan(&logo); err != nil {
+			return "", "", err
+		}
+		if logo != (inputs != nil) {
+			return "", "", webapp.BadRequest("Настройка логотипа изменилась во время обработки. Повторите загрузку.", nil)
+		}
+	}
 	var previousID, previousKind string
-	err = poolConn.Conn().QueryRow(ctx, `
+	err = tx.QueryRow(ctx, `
 		WITH previous AS (
 			SELECT media_asset_id, source_kind
 			FROM public.vehicle_group_photo_slots
@@ -476,7 +530,7 @@ func (s *VehicleGroupPhotoService) saveGroupSlot(ctx context.Context, groupID in
 		), saved AS (
 			INSERT INTO public.vehicle_group_photo_slots
 				(vehicle_group_id, slot, media_asset_id, source_code, source_kind)
-			VALUES ($1, $2, $3, $4, 'photo_bank')
+			VALUES ($1, $2, $3, $4, $5)
 			ON CONFLICT (vehicle_group_id, slot) DO UPDATE
 			SET media_asset_id = EXCLUDED.media_asset_id,
 				source_code = EXCLUDED.source_code,
@@ -484,12 +538,15 @@ func (s *VehicleGroupPhotoService) saveGroupSlot(ctx context.Context, groupID in
 				generated_at = now()
 			RETURNING 1
 		)
-		SELECT COALESCE((SELECT media_asset_id FROM previous), ''),
-			COALESCE((SELECT source_kind FROM previous), '')
+		SELECT COALESCE((SELECT media_asset_id FROM previous), '') AS previous_id,
+			COALESCE((SELECT source_kind FROM previous), '') AS previous_kind
 		FROM saved
-	`, groupID, slotName, assetID, sourceCode).Scan(&previousID, &previousKind)
+	`, groupID, slotName, assetID, sourceCode, sourceKind).Scan(&previousID, &previousKind)
 	if err != nil {
 		return "", "", fmt.Errorf("save group photo slot: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return "", "", err
 	}
 	return previousID, previousKind, nil
 }

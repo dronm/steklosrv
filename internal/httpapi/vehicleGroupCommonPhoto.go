@@ -1,0 +1,41 @@
+package httpapi
+
+import (
+	"net/http"
+	"time"
+
+	"github.com/dronm/steklomarket/internal/services"
+	"github.com/dronm/webapp"
+)
+
+func vehicleGroupCommonPhotoRoutes(api *webapp.Group) {
+	api.GET("/vehicle-groups/{vehicleGroupID}/photos/common",
+		webapp.WithName("vehicleGroupPhoto.common"), webapp.WithPermission("vehicleGroup.detail"),
+		webapp.WithService("VehicleGroupPhoto", "Common"), webapp.WithBinder(webapp.PathValueBinder[int]("vehicleGroupID")))
+	api.POST("/vehicle-groups/{vehicleGroupID}/photos/common/{slot}/process",
+		webapp.WithName("vehicleGroupPhoto.commonProcess"), webapp.WithPermission("vehicleGroup.update"),
+		webapp.WithTimeout(400*time.Second), webapp.WithService("VehicleGroupPhoto", "CommonProcess"), webapp.WithBinder(vehicleGroupCommonPhotoBinder(true)))
+	api.DELETE("/vehicle-groups/{vehicleGroupID}/photos/common/{slot}",
+		webapp.WithName("vehicleGroupPhoto.commonDelete"), webapp.WithPermission("vehicleGroup.update"),
+		webapp.WithService("VehicleGroupPhoto", "CommonDelete"), webapp.WithBinder(vehicleGroupCommonPhotoBinder(false)))
+}
+
+func vehicleGroupCommonPhotoBinder(process bool) webapp.Binder {
+	return func(r *http.Request) (any, error) {
+		groupID, err := vehicleGroupIDFromRequest(r)
+		if err != nil {
+			return nil, err
+		}
+		slot := r.PathValue("slot")
+		switch slot {
+		case "options_external", "glass_inside", "options_inside":
+		default:
+			return nil, webapp.BadRequest("unknown common photo slot", nil)
+		}
+		input := services.VehicleGroupSubgroupPhotoInput{GroupID: groupID, Slot: slot}
+		if !process {
+			return input, nil
+		}
+		return editablePhotoMultipart(r, input, false)
+	}
+}

@@ -28,8 +28,8 @@ func TestVehicleGroupSubgroupPhotoTemplateJSON(t *testing.T) {
 	if !ok || template["name"] != "Главное фото" || template["preview_url"] != "/images/template-preview.png" {
 		t.Fatalf("template selection has no preview metadata: %s", encoded)
 	}
-	if _, ok := response["logo"]; ok {
-		t.Fatalf("obsolete logo flag is still in the API: %s", encoded)
+	if response["logo"] != false {
+		t.Fatalf("disabled logo must be returned explicitly: %s", encoded)
 	}
 	encoded, err = json.Marshal(VehicleGroupSubgroupPhoto{})
 	if err != nil {

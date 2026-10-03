@@ -11,7 +11,7 @@ import (
 
 func TestVehicleGroupPhotoBindingAndSlotValidation(t *testing.T) {
 	for _, input := range []models.VehicleGroupPhotoActionRequest{
-		{VehicleGroupID: 1, Slot: "certificate"},
+		{VehicleGroupID: 1, Slot: "certificate", BindingID: -1},
 		{VehicleGroupID: 1, Slot: "packaging", BindingID: 2},
 		{VehicleGroupID: 1, Slot: "other"},
 	} {
@@ -23,6 +23,11 @@ func TestVehicleGroupPhotoBindingAndSlotValidation(t *testing.T) {
 		VehicleGroupID: 1, Slot: "certificate", BindingID: 2,
 	}); err != nil {
 		t.Fatalf("valid certificate action rejected: %v", err)
+	}
+	if err := validateVehicleGroupPhotoAction(models.VehicleGroupPhotoActionRequest{
+		VehicleGroupID: 1, Slot: "certificate",
+	}); err != nil {
+		t.Fatalf("group certificate fallback rejected: %v", err)
 	}
 }
 
