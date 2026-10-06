@@ -95,6 +95,38 @@ func (s *VehicleGroupGlassService) Context(
 						OR NULLIF(btrim(annotation.features_text), '') IS NOT NULL
 					)
 			) AS has_summary_annotations,
+			EXISTS (
+				SELECT 1
+				FROM public.product_vehicle_groups AS binding
+				JOIN public.products AS product
+					ON product.id = binding.product_id
+				CROSS JOIN LATERAL jsonb_array_elements(
+					CASE
+						WHEN jsonb_typeof(product.product_class) = 'array' THEN product.product_class
+						ELSE '[]'::jsonb
+					END
+				) AS class_item(value)
+				JOIN public.product_classes AS product_class
+					ON product_class.code = class_item.value->>'code'
+				WHERE binding.vehicle_group_id = variant.vehicle_group_id
+					AND class_item.value->>'is_selected' = 'true'
+					AND (
+						EXISTS (
+							SELECT 1
+							FROM public.product_vehicle_group_variants AS effective_variant
+							WHERE effective_variant.product_vehicle_group_id = binding.id
+								AND effective_variant.vehicle_group_variant_id = variant.id
+						)
+						OR EXISTS (
+							SELECT 1
+							FROM public.product_vehicle_group_bodies AS effective_body
+							JOIN public.vehicle_group_bodies AS applicable_body
+								ON applicable_body.id = effective_body.vehicle_group_body_id
+							WHERE effective_body.product_vehicle_group_id = binding.id
+								AND applicable_body.vehicle_group_variant_id = variant.id
+						)
+					)
+			) AS has_summary_rows,
 			body.id,
 			COALESCE(
 				NULLIF(btrim(body.descr_cache), ''),
@@ -140,6 +172,7 @@ func (s *VehicleGroupGlassService) Context(
 			&variant.Restyling,
 			&variant.IsActive,
 			&variant.HasSummaryAnnotations,
+			&variant.HasSummaryRows,
 			&bodyID,
 			&bodyName,
 			&bodyYearFrom,

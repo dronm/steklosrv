@@ -19,6 +19,10 @@ func commonPhotoMeaning(slot string) (string, bool) {
 		return "R", true
 	case "options_inside":
 		return "O", true
+	case "equipment_collage_1", "equipment_collage_2", "brand_properties":
+		return "", true
+	case "equipment_1", "equipment_2", "equipment_3", "equipment_4", "equipment_5", "equipment_6", "equipment_7", "equipment_8":
+		return "equipment", true
 	default:
 		return "", false
 	}
@@ -53,7 +57,7 @@ func (s *VehicleGroupPhotoService) Common(ctx context.Context, groupID int) (*mo
 	}
 	result := &models.VehicleGroupCommonPhotos{VehicleGroupID: groupID, Photos: make([]models.VehicleGroupCommonPhoto, 0)}
 	rows, err := pool.Conn().Query(ctx, `
-		SELECT p.slot, p.media_asset_id, p.template_code, p.generated_at, p.source_item_id, p.logo,
+		SELECT p.slot, p.media_asset_id, p.template_code, p.generated_at, p.source_item_id, p.logo, p.source_item_ids, p.settings,
 			a.stored_path, COALESCE(NULLIF(a.preview_path, ''), a.stored_path),
 			CASE WHEN template.code IS NULL THEN NULL ELSE to_jsonb(template) END
 		FROM public.vehicle_group_common_photos p
@@ -68,8 +72,11 @@ func (s *VehicleGroupPhotoService) Common(ctx context.Context, groupID int) (*mo
 	for rows.Next() {
 		var photo models.VehicleGroupCommonPhoto
 		var stored, preview string
-		var templateJSON []byte
-		if err := rows.Scan(&photo.Slot, &photo.MediaAssetID, &photo.TemplateCode, &photo.GeneratedAt, &photo.SourceItemID, &photo.Logo, &stored, &preview, &templateJSON); err != nil {
+		var templateJSON, sourceIDs []byte
+		if err := rows.Scan(&photo.Slot, &photo.MediaAssetID, &photo.TemplateCode, &photo.GeneratedAt, &photo.SourceItemID, &photo.Logo, &sourceIDs, &photo.Settings, &stored, &preview, &templateJSON); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal(sourceIDs, &photo.SourceItemIDs); err != nil {
 			return nil, err
 		}
 		photo.ImageURL, photo.PreviewURL = s.Assets.publicURL(stored), s.Assets.publicURL(preview)
@@ -83,7 +90,24 @@ func (s *VehicleGroupPhotoService) Common(ctx context.Context, groupID int) (*mo
 		}
 		result.Photos = append(result.Photos, photo)
 	}
-	return result, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	result.OptionContext, err = loadPhotoOptionContext(ctx, pool.Conn(), groupID)
+	if err != nil {
+		return nil, err
+	}
+	result.EquipmentLabels = result.OptionContext.EquipmentLabels
+	if len(result.OptionContext.BrandProfiles) == 1 {
+		selection := result.OptionContext.BrandProfiles[0].Selection
+		result.BrandDefaults = &selection
+	}
+	for index := range result.Photos {
+		photo := &result.Photos[index]
+		photo.NeedsReview, photo.ReviewReasons = photoOptionReview(photo.Slot, photo.Settings, result.OptionContext)
+	}
+	return result, nil
 }
 
 func (s *VehicleGroupPhotoService) CommonProcess(ctx context.Context, input VehicleGroupEditablePhotoInput) (*models.VehicleGroupCommonPhotos, error) {
@@ -91,6 +115,10 @@ func (s *VehicleGroupPhotoService) CommonProcess(ctx context.Context, input Vehi
 		return nil, webapp.BadRequest("unknown common photo slot", nil)
 	}
 	input.Texts = []string{"", "", "", "", ""}
+	if err := s.prepareExtendedCommonPhoto(ctx, &input); err != nil {
+		closeEditablePhotoInputs(input)
+		return nil, err
+	}
 	if err := s.processEditablePhoto(ctx, input); err != nil {
 		return nil, err
 	}

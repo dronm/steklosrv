@@ -1,0 +1,20 @@
+# Equipment and manufacturer photos
+
+Apply migration `000159_vehicle_group_equipment_photos.up.sql`, deploy the backend, and rebuild/deploy the frontend. Deploy the complete `scripts/vehicle_group_photos` directory, including the new `equipment_photo.py` module. Existing Python/ImageMagick settings and the `logo_template` photo-bank entry are reused.
+
+After the common inside-options photo, the Photo tab contains two equipment collage sections, eight individual equipment photo sections, and a manufacturer/options photo section.
+
+- Collage 1 defaults to the selected AGC bank's slots 4–7; collage 2 defaults to slots 8–10 plus an additional upload slot. The AGC bank currently has ten positions. Every source also supports arbitrary file uploads and has an inclusion checkbox.
+- With `Коллаж` enabled, processing saves one collage from the selected available sources. With it disabled, selected sources are processed into their corresponding individual equipment sections. A previous collage is removed only after those individual operations succeed. Individual operations commit separately: after a failure, already saved photos remain available and processing can be retried.
+- Each equipment photo offers only labels supported by the effective features of products with a current subgroup/body distribution target in the group. Mouldings additionally use the `moulding_type` parameter; fittings use `universal_mount`, `additional_equipment`, or `encapsulation`. Selected labels are rendered on the photo. The server validates them against the canonical current option context.
+- Logo checkboxes reuse the existing predefined `logo_template` pipeline. Upload/AGC previews remain after processing and deleting a saved output affects only the left-hand saved photo.
+- Brand selection retains a saved selection, otherwise defaults only when the distributed products have one exact manufacturer profile. Mixed profiles require an explicit choice. Lookup matches brand, color, acoustic, HUD, and full wire heating exactly. Processing requires that combination to exist in a distributed product. Only active catalogue photos and active image assets can be used for processing.
+- A missing manufacturer photo can be uploaded and added to `product_brand_glass_photos` for the selected combination. The bank retains the original upload; logo processing produces a separate group photo. A guarded insert/update fills an empty combination and never replaces an existing catalogue photo. `bsz_manufactured` remains descriptive and is not part of the lookup key.
+
+Common group photos use slots `equipment_collage_1`, `equipment_collage_2`, `equipment_1` through `equipment_8`, and `brand_properties`. Collage provenance includes every contributing AGC item ID, and the existing AGC usage counter counts distinct contributing sources.
+
+The current canonical option context, dependency snapshots, and non-destructive review rules are documented in [Photo options from distributed products](vehicle-group-photo-options.md). That update additionally requires migration 160.
+
+New catalogue routes use the existing permissions: `productBrandGlassPhoto.list` for `GET /product-brand-glass-photos/lookup` and `productBrandGlassPhoto.create` for `POST /product-brand-glass-photos/fill`. Uploading the bank image uses the existing media-asset upload permission. Group processing/deleting continues to use `vehicleGroup.update`.
+
+Validation: Photo-tab TypeScript checking, an isolated Vite production build, backend service/HTTP/model/renderer tests, real Python/ImageMagick collage and labelled/logo composition, and PostgreSQL-compatible migration/query checks. The full backend command build requires the unavailable `github.com/gorilla/websocket` dependency and the application's normal local Go replacements. Full frontend application checking requires the private `@katren/vue-business-app` package; the Photo-tab dependency graph was checked separately. Browser interaction testing could not run because the execution environment prohibits Chrome's required sockets.

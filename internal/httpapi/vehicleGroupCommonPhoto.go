@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/dronm/steklomarket/internal/services"
@@ -28,13 +29,16 @@ func vehicleGroupCommonPhotoBinder(process bool) webapp.Binder {
 		}
 		slot := r.PathValue("slot")
 		switch slot {
-		case "options_external", "glass_inside", "options_inside":
+		case "options_external", "glass_inside", "options_inside", "equipment_collage_1", "equipment_collage_2", "equipment_1", "equipment_2", "equipment_3", "equipment_4", "equipment_5", "equipment_6", "equipment_7", "equipment_8", "brand_properties":
 		default:
 			return nil, webapp.BadRequest("unknown common photo slot", nil)
 		}
 		input := services.VehicleGroupEditablePhotoInput{GroupID: groupID, Slot: slot}
 		if !process {
 			return input, nil
+		}
+		if strings.HasPrefix(slot, "equipment_collage_") {
+			return equipmentCollageMultipart(r, input)
 		}
 		return editablePhotoMultipart(r, input, false)
 	}

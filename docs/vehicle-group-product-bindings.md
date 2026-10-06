@@ -249,8 +249,14 @@ GET /vehicle-groups/{vehicleGroupID}/glasses/context
 Returns:
 
 - group name and Eurocode;
-- subgroups, including `article_num`;
+- subgroups, including `article_num`, `has_summary_rows`, and `has_summary_annotations`;
 - bodies and display metadata.
+
+`has_summary_rows` reports whether the subgroup's list has any rows before it is
+opened. It uses the same effective applicability and selected product classes as
+the summary endpoint, including products assigned only to one of the subgroup's
+bodies. Products without a selected class from `product_classes` do not set this
+flag. `has_summary_annotations` independently reports saved nonempty annotations.
 
 It returns hierarchy structure, not persistent checkbox state. Page checkbox state is transient.
 

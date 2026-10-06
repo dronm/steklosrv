@@ -66,6 +66,7 @@ type VehicleGroupGlassVariant struct {
 	Restyling             int                     `json:"restyling_num"`
 	IsActive              bool                    `json:"is_active"`
 	HasSummaryAnnotations bool                    `json:"has_summary_annotations"`
+	HasSummaryRows        bool                    `json:"has_summary_rows"`
 	Bodies                []VehicleGroupGlassBody `json:"bodies"`
 }
 

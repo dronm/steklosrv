@@ -3,11 +3,22 @@ package httpapi
 import (
 	"net/http"
 
+	"encoding/json"
 	"github.com/dronm/steklomarket/internal/models"
+	"github.com/dronm/steklomarket/internal/services"
 	"github.com/dronm/webapp"
 )
 
 func productBrandGlassPhotoRoutes(api *webapp.Group) {
+	api.GET("/product-brand-glass-photos/lookup", webapp.WithName("productBrandGlassPhoto.lookup"), webapp.WithPermission("productBrandGlassPhoto.list"), webapp.WithService("ProductBrandGlassPhoto", "Lookup"), webapp.WithBinder(brandPhotoLookupBinder))
+	api.POST("/product-brand-glass-photos/fill", webapp.WithName("productBrandGlassPhoto.fill"), webapp.WithPermission("productBrandGlassPhoto.create"), webapp.WithService("ProductBrandGlassPhoto", "Fill"), webapp.WithBinder(func(r *http.Request) (any, error) {
+		r.Body = http.MaxBytesReader(nil, r.Body, 64<<10)
+		var input services.BrandPhotoFillInput
+		if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
+			return nil, webapp.BadRequest("invalid brand photo selection", nil)
+		}
+		return input, nil
+	}))
 	api.POST(
 		"/product-brand-glass-photos",
 		webapp.WithName("productBrandGlassPhoto.create"),

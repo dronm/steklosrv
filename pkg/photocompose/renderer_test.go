@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -178,5 +179,43 @@ func TestScriptErrorCodeSurvivesLiteralDiagnostics(t *testing.T) {
 	result = scriptRenderError(&exec.Error{Name: "missing-python", Err: exec.ErrNotFound}, "")
 	if result.Code != "RENDER_UNAVAILABLE" {
 		t.Fatalf("missing executable returned code %s", result.Code)
+	}
+}
+
+func TestEquipmentRendererBridgePreservesSelectedInputs(t *testing.T) {
+	python, err := exec.LookPath("python3")
+	if err != nil {
+		t.Skip("python3 is required")
+	}
+	work := t.TempDir()
+	var paths []string
+	for index := range 3 {
+		path := filepath.Join(work, fmt.Sprintf("equipment-%d.png", index))
+		if err := os.WriteFile(path, []byte("fixture"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		paths = append(paths, path)
+	}
+	fixture := filepath.Join(work, "result.webp")
+	os.WriteFile(fixture, testWebP(1200, 1200), 0o600)
+	program := `import argparse,json,pathlib
+p=argparse.ArgumentParser()
+p.add_argument('--mode');p.add_argument('--source',action='append');p.add_argument('--output');p.add_argument('--texts');p.add_argument('--template')
+a=p.parse_args()
+assert a.mode=='equipment' and len(a.source)==3 and a.template is None
+with open(a.texts) as f: assert json.load(f)==['АНТЕННА']
+pathlib.Path(a.output).write_bytes(pathlib.Path(__file__).with_name('result.webp').read_bytes())
+`
+	os.WriteFile(filepath.Join(work, "render.py"), []byte(program), 0o600)
+	renderer, _ := New(Config{PythonPath: python, ScriptsDir: work})
+	result, err := renderer.Render(context.Background(), Request{Mode: "equipment", SourcePaths: paths, Labels: []string{"АНТЕННА"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Width != 1200 || result.Height != 1200 {
+		t.Fatalf("unexpected dimensions: %+v", result)
+	}
+	if _, err := renderer.Render(context.Background(), Request{Mode: "equipment", SourcePaths: append(paths, paths...)}); err == nil {
+		t.Fatal("accepted more than four equipment photos")
 	}
 }

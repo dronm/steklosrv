@@ -15,6 +15,7 @@ Key documents:
 - [`docs/vehicle-group-product-bindings.md`](docs/vehicle-group-product-bindings.md) — distribution and persistent bindings;
 - [`docs/vehicle-group-glass-summary-catalogues.md`](docs/vehicle-group-glass-summary-catalogues.md) — editable class order, summary columns, and compact sun-strip labels.
 - [`docs/vehicle-brand-editing.md`](docs/vehicle-brand-editing.md) — VehicleBrand country references and the embedded VehicleModel collection.
+- [`docs/vehicle-group-photo-options.md`](docs/vehicle-group-photo-options.md) — Photo-tab options from distributed products, dependency review, and migration 160.
 
 ## Applying the corrected archive to an existing checkout
 

@@ -11,13 +11,14 @@ import sys
 from common import RenderError, read_json
 import frame_photo
 import main_photo
+import equipment_photo
 
 
 def main() -> int:
 	parser = argparse.ArgumentParser(description=__doc__)
-	parser.add_argument("--mode", required=True, choices=("main", "frame"))
-	parser.add_argument("--source", required=True, type=Path, help="Original PNG, JPEG, WebP, or GIF image; first frame only")
-	parser.add_argument("--template", required=True, type=Path, help="Selected photo-bank raster template")
+	parser.add_argument("--mode", required=True, choices=("main", "frame", "equipment"))
+	parser.add_argument("--source", required=True, action="append", type=Path, help="Original PNG, JPEG, WebP, or GIF image; first frame only")
+	parser.add_argument("--template", type=Path, help="Selected photo-bank raster template")
 	parser.add_argument("--output", required=True, type=Path, help="New output with a .webp extension")
 	parser.add_argument("--texts", type=Path, help="Required for main: five strings or named fields as JSON")
 	parser.add_argument("--layout", type=Path, help="Optional main or car layout JSON; defaults are beside this script")
@@ -28,16 +29,20 @@ def main() -> int:
 		parser.error("--texts is required for --mode main")
 	if arguments.mode == "frame" and arguments.keep_background:
 		parser.error("--keep-background applies only to --mode main; frame always retains the background")
+	if arguments.mode != "equipment" and (arguments.template is None or len(arguments.source) != 1):
+		parser.error("main/frame require one source and a template")
 	try:
-		if arguments.mode == "main":
+		if arguments.mode == "equipment":
+			result = equipment_photo.render(arguments.source, arguments.output, template=arguments.template, labels=read_json(arguments.texts) if arguments.texts else [], magick=arguments.magick)
+		elif arguments.mode == "main":
 			result = main_photo.render(
-				arguments.source, arguments.output, read_json(arguments.texts),
+				arguments.source[0], arguments.output, read_json(arguments.texts),
 				template=arguments.template, layout=arguments.layout,
 				keep_background=arguments.keep_background, magick=arguments.magick,
 			)
 		else:
 			result = frame_photo.render(
-				arguments.source, arguments.output, template=arguments.template,
+				arguments.source[0], arguments.output, template=arguments.template,
 				layout=arguments.layout, magick=arguments.magick,
 			)
 		print(result)

@@ -1,6 +1,9 @@
 package models
 
-import "time"
+import (
+	"encoding/json"
+	"time"
+)
 
 // VehicleGroupPhotoVehicle is one distinct expanded Bodies vehicle. ID is the
 // persistent source body ID, while photos belong to the requested owner group.
@@ -16,17 +19,20 @@ type VehicleGroupPhotoVehicle struct {
 }
 
 type VehicleGroupVehiclePhoto struct {
-	VehicleID    int                     `json:"vehicle_id"`
-	Slot         string                  `json:"slot"`
-	MediaAssetID string                  `json:"media_asset_id"`
-	SourceItemID *int64                  `json:"source_item_id"`
-	Logo         bool                    `json:"logo"`
-	ImageURL     string                  `json:"image_url"`
-	PreviewURL   string                  `json:"preview_url"`
-	Texts        []string                `json:"texts"`
-	TemplateCode *string                 `json:"template_code"`
-	Template     *MediaBankEntryResponse `json:"template"`
-	GeneratedAt  time.Time               `json:"generated_at"`
+	VehicleID     int                     `json:"vehicle_id"`
+	Slot          string                  `json:"slot"`
+	MediaAssetID  string                  `json:"media_asset_id"`
+	SourceItemID  *int64                  `json:"source_item_id"`
+	Logo          bool                    `json:"logo"`
+	ImageURL      string                  `json:"image_url"`
+	PreviewURL    string                  `json:"preview_url"`
+	Texts         []string                `json:"texts"`
+	TemplateCode  *string                 `json:"template_code"`
+	Template      *MediaBankEntryResponse `json:"template"`
+	Settings      json.RawMessage         `json:"settings"`
+	NeedsReview   bool                    `json:"needs_review"`
+	ReviewReasons []string                `json:"review_reasons"`
+	GeneratedAt   time.Time               `json:"generated_at"`
 }
 
 type VehicleGroupVehiclePhotos struct {

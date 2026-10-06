@@ -27,6 +27,8 @@ This directory contains implementation-oriented documentation for the backend.
 5. [Vehicle-group AGC photo usage](vehicle-group-photo-agc-usage.md) — selected-carousel used/available summary, persistent source attribution and migration 156.
 6. [Predefined vehicle-group photo templates](vehicle-group-predefined-photo-templates.md) — server-resolved main/logo artwork, logo checkboxes and migration 157.
 7. [Vehicle photo storage](vehicle-group-vehicle-photos-migration.md) — expanded Bodies analogue vehicles, group/body slot identity, renamed API and migration 158.
+8. [Equipment and manufacturer photos](vehicle-group-equipment-photos.md) — equipment collages, selected captions, exact manufacturer-bank lookup and migration 159.
+9. [Photo options from distributed products](vehicle-group-photo-options.md) — canonical option context, supporting product counts, dependency review and migration 160.
 
 ## Mental model
 

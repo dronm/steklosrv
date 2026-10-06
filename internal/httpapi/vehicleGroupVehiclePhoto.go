@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -8,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dronm/steklomarket/internal/models"
 	"github.com/dronm/steklomarket/internal/services"
 	"github.com/dronm/webapp"
 )
@@ -52,6 +54,10 @@ func editablePhotoMultipart(r *http.Request, input services.VehicleGroupEditable
 	if r.MultipartForm != nil {
 		defer r.MultipartForm.RemoveAll()
 	}
+	input.OptionSignature, err = photoOptionSignatureFromRequest(r)
+	if err != nil {
+		return nil, err
+	}
 	if requireTexts {
 		if err := json.Unmarshal([]byte(r.FormValue("texts")), &input.Texts); err != nil || len(input.Texts) != 5 {
 			return nil, webapp.BadRequest("five photo text fields are required", nil)
@@ -75,6 +81,24 @@ func editablePhotoMultipart(r *http.Request, input services.VehicleGroupEditable
 			return nil, webapp.BadRequest("AGC source id must be positive", nil)
 		}
 	}
+	if raw := r.FormValue("labels"); raw != "" {
+		if err := json.Unmarshal([]byte(raw), &input.Labels); err != nil || len(input.Labels) > 6 {
+			return nil, webapp.BadRequest("invalid equipment labels", nil)
+		}
+	}
+	if raw := r.FormValue("brand_selection"); raw != "" {
+		var selection models.VehicleGroupBrandPhotoSelection
+		if err := json.Unmarshal([]byte(raw), &selection); err != nil {
+			return nil, webapp.BadRequest("invalid brand selection", nil)
+		}
+		input.BrandSelection = &selection
+	}
+	if raw := r.FormValue("brand_photo_id"); raw != "" {
+		input.BrandPhotoID, err = strconv.Atoi(raw)
+		if err != nil || input.BrandPhotoID <= 0 {
+			return nil, webapp.BadRequest("invalid brand photo id", nil)
+		}
+	}
 	file, header, err := r.FormFile("file")
 	if err == nil {
 		// The parser keeps files in memory within the same bound; the service closes this reader.
@@ -89,4 +113,16 @@ func editablePhotoMultipart(r *http.Request, input services.VehicleGroupEditable
 		return nil, webapp.BadRequest("choose either a file or an AGC photo", nil)
 	}
 	return input, nil
+}
+
+func photoOptionSignatureFromRequest(r *http.Request) (string, error) {
+	signature := strings.TrimSpace(r.FormValue("option_signature"))
+	if signature == "" {
+		return "", nil
+	}
+	decoded, err := hex.DecodeString(signature)
+	if err != nil || len(decoded) != 32 {
+		return "", webapp.BadRequest("invalid photo option signature", nil)
+	}
+	return strings.ToLower(signature), nil
 }

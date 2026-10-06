@@ -62,6 +62,11 @@ func TestVehicleGroupGlassSubgroupSummaryAndClassRemoval(t *testing.T) {
 		deleteVehicleGroupProductBindings(t, c, group.ID)
 	})
 
+	contextPath := fmt.Sprintf("/api/vehicle-groups/%d/glasses/context", group.ID)
+	context := c.DoJSON(t, http.MethodGet, contextPath, nil, http.StatusOK)
+	assertVehicleGroupGlassVariantHasSummaryRows(t, context, group.BaseVariantID, false)
+	assertVehicleGroupGlassVariantHasSummaryRows(t, context, variantID, false)
+
 	c.DoJSON(
 		t,
 		http.MethodPost,
@@ -88,7 +93,7 @@ func TestVehicleGroupGlassSubgroupSummaryAndClassRemoval(t *testing.T) {
 
 	baseSummary := c.DoJSON(t, http.MethodGet, baseSummaryPath, nil, http.StatusOK)
 	baseRow := requireGlassSummaryClassRow(t, baseSummary, "OEM")
-	context := c.DoJSON(
+	context = c.DoJSON(
 		t,
 		http.MethodGet,
 		fmt.Sprintf("/api/vehicle-groups/%d/glasses/context", group.ID),
@@ -96,6 +101,8 @@ func TestVehicleGroupGlassSubgroupSummaryAndClassRemoval(t *testing.T) {
 		http.StatusOK,
 	)
 	assertVehicleGroupGlassVariantHasSummaryAnnotations(t, context, group.BaseVariantID, false)
+	assertVehicleGroupGlassVariantHasSummaryRows(t, context, group.BaseVariantID, true)
+	assertVehicleGroupGlassVariantHasSummaryRows(t, context, variantID, true)
 	if got := summaryCell(t, baseRow, "eurocode"); got != eurocodePrefix+"SUMMARY" {
 		t.Fatalf("unexpected summary Eurocode %q", got)
 	}
@@ -190,6 +197,9 @@ func TestVehicleGroupGlassSubgroupSummaryAndClassRemoval(t *testing.T) {
 	assertGlassSummaryClassAbsent(t, baseSummary, "OEM")
 	variantSummary := c.DoJSON(t, http.MethodGet, variantSummaryPath, nil, http.StatusOK)
 	requireGlassSummaryClassRow(t, variantSummary, "OEM")
+	context = c.DoJSON(t, http.MethodGet, contextPath, nil, http.StatusOK)
+	assertVehicleGroupGlassVariantHasSummaryRows(t, context, group.BaseVariantID, false)
+	assertVehicleGroupGlassVariantHasSummaryRows(t, context, variantID, true)
 
 	candidates := c.DoJSON(
 		t,
@@ -208,6 +218,9 @@ func TestVehicleGroupGlassSubgroupSummaryAndClassRemoval(t *testing.T) {
 		http.StatusOK,
 	)
 	assertJSONIntArrayContains(t, secondRemoval, "unbound_product_ids", productID)
+	context = c.DoJSON(t, http.MethodGet, contextPath, nil, http.StatusOK)
+	assertVehicleGroupGlassVariantHasSummaryRows(t, context, group.BaseVariantID, false)
+	assertVehicleGroupGlassVariantHasSummaryRows(t, context, variantID, false)
 
 	candidates = c.DoJSON(
 		t,
@@ -217,6 +230,77 @@ func TestVehicleGroupGlassSubgroupSummaryAndClassRemoval(t *testing.T) {
 		http.StatusOK,
 	)
 	assertCollectionContainsID(t, candidates, productID, true)
+
+	// Keep another body unselected so normalization does not select the entire
+	// subgroup. A body-only binding must still advertise its summary rows.
+	selectedBodyID := createVehicleGroupBodyForVariant(t, c, variantID, "glass_summary_selected_body")
+	createVehicleGroupBodyForVariant(t, c, variantID, "glass_summary_other_body")
+	bodyDistribution := c.DoJSON(
+		t,
+		http.MethodPost,
+		fmt.Sprintf("/api/vehicle-groups/%d/glasses/distribute", group.ID),
+		map[string]any{
+			"product_ids":               []int{productID},
+			"whole_group_selected":      false,
+			"vehicle_group_variant_ids": []int{},
+			"vehicle_group_body_ids":    []int{selectedBodyID},
+		},
+		http.StatusCreated,
+	)
+	assertJSONIntArrayAbsent(t, bodyDistribution, "vehicle_group_variant_ids", variantID)
+	assertJSONIntArrayContains(t, bodyDistribution, "vehicle_group_body_ids", selectedBodyID)
+	variantSummary = c.DoJSON(t, http.MethodGet, variantSummaryPath, nil, http.StatusOK)
+	requireGlassSummaryClassRow(t, variantSummary, "OEM")
+	context = c.DoJSON(t, http.MethodGet, contextPath, nil, http.StatusOK)
+	assertVehicleGroupGlassVariantHasSummaryRows(t, context, group.BaseVariantID, false)
+	assertVehicleGroupGlassVariantHasSummaryRows(t, context, variantID, true)
+
+	// Bound products without a selected class produce no summary rows.
+	c.DoJSON(t, http.MethodPatch, fmt.Sprintf("/api/products/%d", productID), map[string]any{
+		"product_class": []map[string]any{
+			{"is_selected": false, "code": "OEM"},
+		},
+	}, http.StatusOK)
+	variantSummary = c.DoJSON(t, http.MethodGet, variantSummaryPath, nil, http.StatusOK)
+	assertGlassSummaryClassAbsent(t, variantSummary, "OEM")
+	context = c.DoJSON(t, http.MethodGet, contextPath, nil, http.StatusOK)
+	assertVehicleGroupGlassVariantHasSummaryRows(t, context, variantID, false)
+	c.DoJSON(t, http.MethodPatch, fmt.Sprintf("/api/products/%d", productID), map[string]any{
+		"product_class": []map[string]any{
+			{"is_selected": true, "code": "OEM"},
+		},
+	}, http.StatusOK)
+	context = c.DoJSON(t, http.MethodGet, contextPath, nil, http.StatusOK)
+	assertVehicleGroupGlassVariantHasSummaryRows(t, context, variantID, true)
+}
+
+func assertVehicleGroupGlassVariantHasSummaryRows(
+	t *testing.T,
+	context map[string]any,
+	variantID int,
+	want bool,
+) {
+	t.Helper()
+
+	variants, ok := context["variants"].([]any)
+	if !ok {
+		t.Fatalf("expected context variants array, got %T", context["variants"])
+	}
+	for _, rawVariant := range variants {
+		variant, ok := rawVariant.(map[string]any)
+		if !ok || IntFromJSON(t, variant, "id") != variantID {
+			continue
+		}
+		got, ok := variant["has_summary_rows"].(bool)
+		if !ok {
+			t.Fatalf("expected has_summary_rows boolean for variant %d, got %T", variantID, variant["has_summary_rows"])
+		}
+		if got != want {
+			t.Fatalf("unexpected has_summary_rows for variant %d: got %v, want %v", variantID, got, want)
+		}
+		return
+	}
+	t.Fatalf("vehicle group glass variant %d not found in context", variantID)
 }
 
 func assertVehicleGroupGlassVariantHasSummaryAnnotations(

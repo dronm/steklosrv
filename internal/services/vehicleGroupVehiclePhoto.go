@@ -30,9 +30,21 @@ type VehicleGroupEditablePhotoInput struct {
 	Texts     []string
 	Logo      bool
 	// TemplateCode is resolved by the service, never selected by the client.
-	TemplateCode *string
-	SourceItemID int64
-	Upload       MediaAssetUploadFileInput
+	TemplateCode    *string
+	SourceItemID    int64
+	Upload          MediaAssetUploadFileInput
+	Components      []EditablePhotoComponent
+	Labels          []string
+	BrandPhotoID    int
+	BrandSelection  *models.VehicleGroupBrandPhotoSelection
+	OptionSignature string
+	// OptionContextSignature is the server snapshot rechecked before publication.
+	OptionContextSignature string
+	Settings               json.RawMessage
+	SourceItemIDs          []int64
+	SourceSnapshots        map[int64]editablePhotoSource
+	BankSource             *editablePhotoSource
+	BankUpload             io.Closer
 }
 
 func validateEditablePhotoInput(input VehicleGroupEditablePhotoInput) error {
@@ -118,7 +130,7 @@ func (s *VehicleGroupPhotoService) VehiclePhotos(ctx context.Context, groupID in
 		return nil, err
 	}
 	rows, err := conn.Query(ctx, `
-		SELECT p.vehicle_group_body_id, p.slot, p.media_asset_id, p.texts, p.template_code, p.generated_at, p.source_item_id, p.logo,
+		SELECT p.vehicle_group_body_id, p.slot, p.media_asset_id, p.texts, p.template_code, p.generated_at, p.source_item_id, p.logo, p.settings,
 			a.stored_path, COALESCE(NULLIF(a.preview_path, ''), a.stored_path),
 			CASE WHEN template.code IS NULL THEN NULL ELSE to_jsonb(template) END
 		FROM public.vehicle_group_vehicle_photos p
@@ -133,7 +145,7 @@ func (s *VehicleGroupPhotoService) VehiclePhotos(ctx context.Context, groupID in
 		var p models.VehicleGroupVehiclePhoto
 		var stored, preview string
 		var texts, templateJSON []byte
-		if err := rows.Scan(&p.VehicleID, &p.Slot, &p.MediaAssetID, &texts, &p.TemplateCode, &p.GeneratedAt, &p.SourceItemID, &p.Logo, &stored, &preview, &templateJSON); err != nil {
+		if err := rows.Scan(&p.VehicleID, &p.Slot, &p.MediaAssetID, &texts, &p.TemplateCode, &p.GeneratedAt, &p.SourceItemID, &p.Logo, &p.Settings, &stored, &preview, &templateJSON); err != nil {
 			return nil, err
 		}
 		if !visible[p.VehicleID] {
@@ -153,7 +165,19 @@ func (s *VehicleGroupPhotoService) VehiclePhotos(ctx context.Context, groupID in
 		}
 		result.Photos = append(result.Photos, p)
 	}
-	return result, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	optionContext, err := loadPhotoOptionContext(ctx, conn, groupID)
+	if err != nil {
+		return nil, err
+	}
+	for index := range result.Photos {
+		photo := &result.Photos[index]
+		photo.NeedsReview, photo.ReviewReasons = photoOptionReview(photo.Slot, photo.Settings, optionContext)
+	}
+	return result, nil
 }
 
 type editablePhotoTemplate struct {
@@ -187,9 +211,7 @@ func (s *VehicleGroupPhotoService) VehicleProcess(ctx context.Context, input Veh
 }
 
 func (s *VehicleGroupPhotoService) processEditablePhoto(ctx context.Context, input VehicleGroupEditablePhotoInput) error {
-	if closer, ok := input.Upload.Reader.(io.Closer); ok {
-		defer closer.Close()
-	}
+	defer closeEditablePhotoInputs(input)
 	if err := s.ready(); err != nil {
 		return err
 	}
@@ -199,6 +221,11 @@ func (s *VehicleGroupPhotoService) processEditablePhoto(ctx context.Context, inp
 	}
 	if err := validateEditablePhotoProcessInput(input); err != nil {
 		return err
+	}
+	if input.Slot == "main" {
+		if err := s.prepareMainPhotoOptions(ctx, &input); err != nil {
+			return err
+		}
 	}
 	template, err := s.resolveEditablePhotoTemplate(ctx, input.TemplateCode)
 	if err != nil {
@@ -248,13 +275,22 @@ func (s *VehicleGroupPhotoService) processEditablePhoto(ctx context.Context, inp
 	if source != nil {
 		metadata["source_item_id"], metadata["source_media_asset_id"] = input.SourceItemID, source.AssetID
 	}
-	if template != nil {
+	if template != nil || len(input.Components) > 0 || len(input.Labels) > 0 {
 		sourcePath := filepath.Join(work, "source")
 		digest, err := snapshotPhotoInput(ctx, input.Upload.Reader, sourcePath, limit)
 		if err != nil {
 			return err
 		}
-		if source != nil && !strings.EqualFold(digest, source.Checksum) {
+		expectedSource := source
+		if expectedSource == nil {
+			expectedSource = input.BankSource
+		}
+		if expectedSource == nil && len(input.Components) > 0 {
+			if snapshot, exists := input.SourceSnapshots[input.Components[0].SourceItemID]; exists {
+				expectedSource = &snapshot
+			}
+		}
+		if expectedSource != nil && !strings.EqualFold(digest, expectedSource.Checksum) {
 			return webapp.BadRequest("Исходное фото AGC изменилось. Загрузите его заново и повторите обработку.", nil)
 		}
 		rendering := s.ImagesConfig.VehicleGroupPhotos.PhotoRendering
@@ -274,7 +310,28 @@ func (s *VehicleGroupPhotoService) processEditablePhoto(ctx context.Context, inp
 		if input.Slot == "main" {
 			mode, layout = "main", rendering.MainLayoutPath
 		}
-		result, err := renderer.Render(ctx, photocompose.Request{Mode: mode, SourcePath: sourcePath, TemplatePath: templatePath, Texts: input.Texts, LayoutPath: layout})
+		request := photocompose.Request{Mode: mode, SourcePath: sourcePath, TemplatePath: templatePath, Texts: input.Texts, LayoutPath: layout}
+		if len(input.Components) > 0 || len(input.Labels) > 0 {
+			request.Mode, request.LayoutPath, request.Labels = "equipment", "", input.Labels
+			request.SourcePaths = []string{sourcePath}
+			extraComponents := input.Components
+			if len(extraComponents) > 0 {
+				extraComponents = extraComponents[1:]
+			}
+			for index, component := range extraComponents {
+				componentPath := filepath.Join(work, fmt.Sprintf("source-%d", index+1))
+				digest, err := snapshotPhotoInput(ctx, component.Upload.Reader, componentPath, limit)
+				if err != nil {
+					return err
+				}
+				if snapshot, exists := input.SourceSnapshots[component.SourceItemID]; exists && digest != snapshot.Checksum {
+					return webapp.BadRequest("Фото AGC изменилось. Повторите обработку.", nil)
+				}
+				request.SourcePaths = append(request.SourcePaths, componentPath)
+			}
+			mode = "equipment"
+		}
+		result, err := renderer.Render(ctx, request)
 		if err != nil {
 			if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
 				return err
@@ -285,7 +342,9 @@ func (s *VehicleGroupPhotoService) processEditablePhoto(ctx context.Context, inp
 		input.Upload.FileName = fmt.Sprintf("vehicle-%d-%s.webp", input.VehicleID, input.Slot)
 		input.Upload.ContentType, input.Upload.SizeBytes = "image/webp", int64(len(result.Data))
 		metadata["processing"], metadata["render_mode"] = "python_"+mode, mode
-		metadata["template_code"], metadata["template_media_asset_id"], metadata["template_checksum_sha256"] = template.Code, template.AssetID, template.Checksum
+		if template != nil {
+			metadata["template_code"], metadata["template_media_asset_id"], metadata["template_checksum_sha256"] = template.Code, template.AssetID, template.Checksum
+		}
 		metadata["source_checksum_sha256"] = digest
 		metadata["render_width"], metadata["render_height"] = result.Width, result.Height
 	}
@@ -406,6 +465,12 @@ func (s *VehicleGroupPhotoService) prepareEditablePhotoSource(ctx context.Contex
 	} else if err := requirePhotoVehicle(ctx, pool.Conn(), input.GroupID, input.VehicleID); err != nil {
 		return nil, err
 	}
+	if input.BankSource != nil {
+		return nil, nil
+	}
+	if len(input.Components) > 0 {
+		return nil, nil
+	}
 	if input.SourceItemID == 0 {
 		return nil, nil
 	}
@@ -418,7 +483,7 @@ func (s *VehicleGroupPhotoService) prepareEditablePhotoSource(ctx context.Contex
 		SELECT a.id, a.checksum_sha256, a.stored_path, a.content_type FROM public.vehicle_group_agc_carousel_items i
 		JOIN public.vehicle_group_agc_carousels c ON c.id = i.carousel_id
 		JOIN public.media_assets a ON a.id = i.media_asset_id
-		WHERE i.id = $1 AND c.vehicle_group_id = $2 AND i.meaning_code = $3 AND a.is_active`, input.SourceItemID, input.GroupID, editablePhotoMeaning(input.Slot)).Scan(&source.AssetID, &source.Checksum, &source.StoredPath, &contentType)
+		WHERE i.id = $1 AND c.vehicle_group_id = $2 AND (i.meaning_code = $3 OR ($3 = 'equipment' AND (i.position >= 4 OR i.meaning_code IN ('A', 'OK', 'OSH', 'PO1', 'PO2', 'M1', 'M2', 'M3', 'F1', 'F2')))) AND a.is_active`, input.SourceItemID, input.GroupID, editablePhotoMeaning(input.Slot)).Scan(&source.AssetID, &source.Checksum, &source.StoredPath, &contentType)
 	if errors.Is(err, ds.ErrNoRows) {
 		return nil, webapp.BadRequest("Фото AGC недоступно или его обозначение изменилось. Выберите актуальное фото.", nil)
 	}
@@ -448,6 +513,15 @@ func (s *VehicleGroupPhotoService) saveEditablePhoto(ctx context.Context, input 
 		return "", err
 	}
 	defer tx.Rollback(ctx)
+	if input.OptionContextSignature != "" {
+		// Follow Glasses' lock order before taking the group row lock. The
+		// second namespace also serializes distribution propagated from twins.
+		for _, namespace := range []int32{vehicleGroupGlassAdvisoryLockNamespace, vehicleGroupGlassAdvisoryLockNamespace + 1} {
+			if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1::integer, $2::integer)", namespace, input.GroupID); err != nil {
+				return "", fmt.Errorf("lock photo option distribution for vehicle group %d: %w", input.GroupID, err)
+			}
+		}
+	}
 	// Serialize slot replacements within the owner group, then recheck the
 	// current analogue graph after rendering. Source cars can belong to other groups.
 	var groupID int
@@ -512,7 +586,7 @@ func (s *VehicleGroupPhotoService) saveEditablePhoto(ctx context.Context, input 
 			FROM public.vehicle_group_agc_carousel_items i
 			JOIN public.vehicle_group_agc_carousels c ON c.id = i.carousel_id
 			JOIN public.media_assets a ON a.id = i.media_asset_id
-			WHERE i.id = $1 AND c.vehicle_group_id = $2 AND i.meaning_code = $3 AND a.is_active
+			WHERE i.id = $1 AND c.vehicle_group_id = $2 AND (i.meaning_code = $3 OR ($3 = 'equipment' AND (i.position >= 4 OR i.meaning_code IN ('A', 'OK', 'OSH', 'PO1', 'PO2', 'M1', 'M2', 'M3', 'F1', 'F2')))) AND a.is_active
 			FOR SHARE OF i, c, a`, input.SourceItemID, input.GroupID, editablePhotoMeaning(input.Slot)).Scan(&current.AssetID, &current.Checksum, &current.StoredPath)
 		if errors.Is(err, ds.ErrNoRows) || (err == nil && current != *source) {
 			return "", webapp.BadRequest("Фото AGC изменилось во время обработки. Загрузите его заново и повторите обработку.", nil)
@@ -520,6 +594,12 @@ func (s *VehicleGroupPhotoService) saveEditablePhoto(ctx context.Context, input 
 		if err != nil {
 			return "", err
 		}
+	}
+	if err := recheckExtendedPhotoSources(ctx, tx, input); err != nil {
+		return "", err
+	}
+	if err := recheckPhotoOptions(ctx, tx, input); err != nil {
+		return "", err
 	}
 	var previousID string
 	if common {
@@ -540,20 +620,20 @@ func (s *VehicleGroupPhotoService) saveEditablePhoto(ctx context.Context, input 
 	}
 	if common {
 		_, err = tx.Exec(ctx, `
-			INSERT INTO public.vehicle_group_common_photos(vehicle_group_id, slot, media_asset_id, template_code, source_item_id, logo)
-			VALUES ($1, $2, $3, $4, $5, $6)
+			INSERT INTO public.vehicle_group_common_photos(vehicle_group_id, slot, media_asset_id, template_code, source_item_id, logo, source_item_ids, settings)
+			VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb)
 			ON CONFLICT (vehicle_group_id, slot) DO UPDATE SET
 				media_asset_id = EXCLUDED.media_asset_id, template_code = EXCLUDED.template_code,
-				source_item_id = EXCLUDED.source_item_id, logo = EXCLUDED.logo, generated_at = now()
-		`, input.GroupID, input.Slot, assetID, input.TemplateCode, sourceItemID, input.Logo)
+				source_item_id = EXCLUDED.source_item_id, logo = EXCLUDED.logo, source_item_ids = EXCLUDED.source_item_ids, settings = EXCLUDED.settings, generated_at = now()
+		`, input.GroupID, input.Slot, assetID, input.TemplateCode, sourceItemID, input.Logo, photoSourceIDsJSON(input.SourceItemIDs), photoSettingsJSON(input.Settings))
 	} else {
 		_, err = tx.Exec(ctx, `
-		INSERT INTO public.vehicle_group_vehicle_photos (vehicle_group_id, vehicle_group_body_id, slot, media_asset_id, texts, template_code, source_item_id, logo)
-		VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $8)
+		INSERT INTO public.vehicle_group_vehicle_photos (vehicle_group_id, vehicle_group_body_id, slot, media_asset_id, texts, template_code, source_item_id, logo, settings)
+		VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $8, $9::jsonb)
 		ON CONFLICT (vehicle_group_id, vehicle_group_body_id, slot) DO UPDATE SET
 			media_asset_id = EXCLUDED.media_asset_id, texts = EXCLUDED.texts,
 			template_code = EXCLUDED.template_code, source_item_id = EXCLUDED.source_item_id,
-			logo = EXCLUDED.logo, generated_at = now()`, input.GroupID, input.VehicleID, input.Slot, assetID, string(texts), input.TemplateCode, sourceItemID, input.Logo)
+			logo = EXCLUDED.logo, settings = EXCLUDED.settings, generated_at = now()`, input.GroupID, input.VehicleID, input.Slot, assetID, string(texts), input.TemplateCode, sourceItemID, input.Logo, photoSettingsJSON(input.Settings))
 	}
 	if err != nil {
 		return "", err

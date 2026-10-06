@@ -5,6 +5,7 @@ import (
 	"io"
 	"mime/multipart"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/dronm/steklomarket/internal/services"
@@ -17,6 +18,7 @@ func TestEditablePhotoMultipartBinder(t *testing.T) {
 		writer.WriteField("texts", `["лобовое стекло","Toyota Camry XV70","2017-24","(Тойота Камри)","опции"]`)
 		writer.WriteField("template_code", "  main_photo_blue  ")
 		writer.WriteField("logo", "false")
+		writer.WriteField("option_signature", strings.Repeat("a", 64))
 		if dual {
 			writer.WriteField("source_item_id", "10")
 		}
@@ -39,11 +41,26 @@ func TestEditablePhotoMultipartBinder(t *testing.T) {
 			t.Fatal(err)
 		}
 		input := bound.(services.VehicleGroupEditablePhotoInput)
-		if input.GroupID != 1 || input.VehicleID != 2 || input.TemplateCode != nil || input.Logo || len(input.Texts) != 5 || input.Upload.Reader == nil {
+		if input.GroupID != 1 || input.VehicleID != 2 || input.TemplateCode != nil || input.Logo || len(input.Texts) != 5 || input.Upload.Reader == nil || input.OptionSignature != strings.Repeat("a", 64) {
 			t.Fatalf("invalid bound input: %+v", input)
 		}
 		if closer, ok := input.Upload.Reader.(io.Closer); ok {
 			closer.Close()
+		}
+	}
+}
+
+func TestPhotoOptionSignatureBinderRejectsMalformedContext(t *testing.T) {
+	for _, value := range []string{"", strings.Repeat("A", 64), "previous", strings.Repeat("0", 62), strings.Repeat("z", 64)} {
+		request := httptest.NewRequest("POST", "/", nil)
+		request.Form = map[string][]string{"option_signature": {value}}
+		signature, err := photoOptionSignatureFromRequest(request)
+		valid := value == "" || value == strings.Repeat("A", 64)
+		if (err == nil) != valid {
+			t.Fatalf("signature %q validity: %v", value, err)
+		}
+		if valid && signature != strings.ToLower(value) {
+			t.Fatal("option signature is not normalized")
 		}
 	}
 }

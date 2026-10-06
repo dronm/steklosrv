@@ -31,6 +31,8 @@ type Config struct {
 
 type Request struct {
 	Mode         string
+	SourcePaths  []string
+	Labels       []string
 	SourcePath   string
 	TemplatePath string
 	Texts        []string
@@ -101,13 +103,25 @@ func New(config Config) (*Renderer, error) {
 // Render accepts trusted local source/template paths. Callers should snapshot
 // mutable storage before calling and verify its provenance when publishing.
 func (r *Renderer) Render(ctx context.Context, request Request) (*Result, error) {
-	if request.Mode != "main" && request.Mode != "frame" {
+	if request.Mode != "main" && request.Mode != "frame" && request.Mode != "equipment" {
 		return nil, fmt.Errorf("unknown composition mode")
 	}
 	if request.Mode == "main" && len(request.Texts) != 5 {
 		return nil, fmt.Errorf("main composition requires five text fields")
 	}
-	for _, filename := range []string{request.SourcePath, request.TemplatePath} {
+	inputs := []string{request.SourcePath}
+	if request.Mode == "equipment" {
+		if len(request.SourcePaths) < 1 || len(request.SourcePaths) > 4 {
+			return nil, fmt.Errorf("equipment composition requires one to four sources")
+		}
+		inputs = request.SourcePaths
+	} else if request.TemplatePath == "" {
+		return nil, fmt.Errorf("composition requires a template")
+	}
+	if request.TemplatePath != "" {
+		inputs = append(inputs, request.TemplatePath)
+	}
+	for _, filename := range inputs {
 		info, err := os.Stat(filename)
 		if err != nil || !info.Mode().IsRegular() {
 			return nil, fmt.Errorf("composition input is not an available local file")
@@ -123,6 +137,22 @@ func (r *Renderer) Render(ctx context.Context, request Request) (*Result, error)
 	defer os.RemoveAll(work)
 	output := filepath.Join(work, "out.webp")
 	args := []string{filepath.Join(r.config.ScriptsDir, "render.py"), "--mode", request.Mode, "--source", request.SourcePath, "--template", request.TemplatePath, "--output", output}
+	if request.Mode == "equipment" {
+		args = args[:1]
+		args = append(args, "--mode", "equipment", "--output", output)
+		for _, filename := range request.SourcePaths {
+			args = append(args, "--source", filename)
+		}
+		if request.TemplatePath != "" {
+			args = append(args, "--template", request.TemplatePath)
+		}
+		labels, _ := json.Marshal(request.Labels)
+		labelPath := filepath.Join(work, "labels.json")
+		if err := os.WriteFile(labelPath, labels, 0o600); err != nil {
+			return nil, err
+		}
+		args = append(args, "--texts", labelPath)
+	}
 	if request.Mode == "main" {
 		data, err := json.Marshal(request.Texts)
 		if err != nil {
