@@ -55,11 +55,40 @@ func (engine *Engine) Register(code string, renderer Renderer) {
 // Render validates and renders a template snapshot into marketplace title and
 // description fields.
 func (engine *Engine) Render(snapshot TemplateSnapshot, input Input) (Output, error) {
+	blocks, err := engine.RenderBlocks(snapshot, input)
+	if err != nil {
+		return Output{}, err
+	}
+
+	var title strings.Builder
+	var description strings.Builder
+	for _, block := range blocks {
+		destination := &description
+		if block.OutputField == "title" {
+			destination = &title
+		}
+		if destination.Len() > 0 {
+			destination.WriteString(block.SeparatorBefore)
+		}
+		destination.WriteString(block.Text)
+	}
+
+	return Output{
+		Title:       strings.TrimSpace(title.String()),
+		Description: strings.TrimSpace(description.String()),
+	}, nil
+}
+
+// RenderBlocks validates a template snapshot and renders its nonempty active
+// blocks in deterministic template order. It applies the same conditions,
+// selection groups, priorities, and renderers as Render, preserving each
+// block's metadata instead of flattening its text into marketplace fields.
+func (engine *Engine) RenderBlocks(snapshot TemplateSnapshot, input Input) ([]RenderedBlock, error) {
 	if !snapshot.Template.IsActive {
-		return Output{}, fmt.Errorf("card template %q is inactive", snapshot.Template.Code)
+		return nil, fmt.Errorf("card template %q is inactive", snapshot.Template.Code)
 	}
 	if snapshot.Template.ProductKindID != nil && *snapshot.Template.ProductKindID != input.ProductKindID {
-		return Output{}, fmt.Errorf(
+		return nil, fmt.Errorf(
 			"card template %q does not apply to product kind %d",
 			snapshot.Template.Code,
 			input.ProductKindID,
@@ -74,8 +103,7 @@ func (engine *Engine) Render(snapshot TemplateSnapshot, input Input) (Output, er
 		return blocks[left].ID < blocks[right].ID
 	})
 
-	var title strings.Builder
-	var description strings.Builder
+	rendered := make([]RenderedBlock, 0, len(blocks))
 	for _, block := range blocks {
 		if !block.IsActive {
 			continue
@@ -83,31 +111,28 @@ func (engine *Engine) Render(snapshot TemplateSnapshot, input Input) (Output, er
 
 		blockText, err := engine.renderBlock(block, input)
 		if err != nil {
-			return Output{}, fmt.Errorf("render block %q: %w", block.Code, err)
+			return nil, fmt.Errorf("render block %q: %w", block.Code, err)
 		}
 		if blockText == "" {
 			continue
 		}
 
-		var destination *strings.Builder
 		switch block.OutputField {
-		case "title":
-			destination = &title
-		case "description":
-			destination = &description
+		case "title", "description":
 		default:
-			return Output{}, fmt.Errorf("unsupported output field %q", block.OutputField)
+			return nil, fmt.Errorf("unsupported output field %q", block.OutputField)
 		}
-		if destination.Len() > 0 {
-			destination.WriteString(block.SeparatorBefore)
-		}
-		destination.WriteString(blockText)
+		rendered = append(rendered, RenderedBlock{
+			ID:              block.ID,
+			Code:            block.Code,
+			OutputField:     block.OutputField,
+			SortOrder:       block.SortOrder,
+			SeparatorBefore: block.SeparatorBefore,
+			Text:            blockText,
+		})
 	}
 
-	return Output{
-		Title:       strings.TrimSpace(title.String()),
-		Description: strings.TrimSpace(description.String()),
-	}, nil
+	return rendered, nil
 }
 
 // renderBlock renders the active matching lines of one block in deterministic

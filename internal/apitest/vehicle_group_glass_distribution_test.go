@@ -306,7 +306,7 @@ func createVehicleGroupBodyForVariant(
 
 	created := c.DoJSON(t, http.MethodPost, "/api/vehicle-group-bodies", map[string]any{
 		"vehicle_group_variant_id": variantID,
-		"body_type_code":           nil,
+		"vehicle_body_type_id":     nil,
 		"series_codes":             []string{TestID(prefix + "_series")},
 		"index_codes":              []string{TestID(prefix + "_index")},
 		"year_from":                2020,

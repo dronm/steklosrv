@@ -14,12 +14,14 @@ import (
 )
 
 func TestEditablePhotoValidation(t *testing.T) {
-	base := VehicleGroupEditablePhotoInput{GroupID: 1, VehicleID: 2, Slot: "main", Texts: []string{"", "", "", "", ""}}
+	base := VehicleGroupEditablePhotoInput{GroupID: 1, GlassKind: "windshield", VehicleID: 2, Slot: "main", Texts: []string{"", "", "", "", ""}}
 	if err := validateEditablePhotoInput(base); err != nil {
 		t.Fatal(err)
 	}
 	for _, change := range []func(*VehicleGroupEditablePhotoInput){
 		func(v *VehicleGroupEditablePhotoInput) { v.GroupID = 0 },
+		func(v *VehicleGroupEditablePhotoInput) { v.GlassKind = "" },
+		func(v *VehicleGroupEditablePhotoInput) { v.GlassKind = "unknown" },
 		func(v *VehicleGroupEditablePhotoInput) { v.VehicleID = -1 },
 		func(v *VehicleGroupEditablePhotoInput) { v.Slot = "comparison" },
 		func(v *VehicleGroupEditablePhotoInput) { v.Slot = "customer"; v.SourceItemID = 12 },
@@ -51,12 +53,12 @@ func TestEditablePhotoTemplateContentType(t *testing.T) {
 }
 
 func TestEditablePhotoProcessTemplateRequirement(t *testing.T) {
-	base := VehicleGroupEditablePhotoInput{GroupID: 1, VehicleID: 2, Slot: "main", Texts: []string{"", "", "", "", ""}}
+	base := VehicleGroupEditablePhotoInput{GroupID: 1, GlassKind: "windshield", VehicleID: 2, Slot: "main", Texts: []string{"", "", "", "", ""}}
 	if err := validateEditablePhotoProcessInput(base); err != nil {
 		t.Fatalf("main photo requires a client-selected template: %v", err)
 	}
 	// Main photo processing resolves the predefined template on the server.
-	if err := validateEditablePhotoInput(VehicleGroupEditablePhotoInput{GroupID: 1, VehicleID: 2, Slot: "main"}); err != nil {
+	if err := validateEditablePhotoInput(VehicleGroupEditablePhotoInput{GroupID: 1, GlassKind: "windshield", VehicleID: 2, Slot: "main"}); err != nil {
 		t.Fatalf("main photo delete requires a template: %v", err)
 	}
 	for _, slot := range []string{"catalog", "customer"} {

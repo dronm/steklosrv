@@ -27,7 +27,8 @@ SELECT
 	) AS search_column,
 	product.processing_comment AS processing_comment,
 	cardinality(public.product_missing_required_feature_parameter_codes(product.id)) > 0
-		AS has_missing_required_parameters
+		AS has_missing_required_parameters,
+	product.original_brand
 FROM public.vehicle_groups AS vehicle_group
 JOIN public.products_list AS product
 	ON product.is_active

@@ -63,12 +63,13 @@ func TestFormatVehicleGroupBodyAnalogueVehicleWorkbookFormat(t *testing.T) {
 		RestylingNum:        0,
 	}
 	body := vehicleGroupBodyAnalogueBody{
-		SeriesCodes:  []string{"XV70", "71"},
-		IndexCodes:   []string{"ASV70", "GSV70", "ASV71"},
-		YearFrom:     2018,
-		YearTo:       intPtr(2021),
-		BodyTypeCode: "4D Sed",
-		BodyTypeName: "(четырёхдверный седан) 4D Sed / Sedan",
+		SeriesCodes:         []string{"XV70", "71"},
+		IndexCodes:          []string{"ASV70", "GSV70", "ASV71"},
+		YearFrom:            2018,
+		YearTo:              intPtr(2021),
+		BodyTypeID:          intPtr(101),
+		BodyTypeName:        "4D Sed",
+		BodyTypeDescription: "(четырёхдверный седан) 4D Sed / Sedan",
 	}
 
 	got := formatVehicleGroupBodyAnalogueVehicle(source, body)
@@ -105,12 +106,13 @@ func TestFormatVehicleGroupBodyAnalogueRestylingAndNoIndexes(t *testing.T) {
 	}
 
 	body := vehicleGroupBodyAnalogueBody{
-		SeriesCodes:  []string{"XV70"},
-		YearFrom:     2021,
-		YearTo:       intPtr(2023),
-		Name:         "GR Sport",
-		BodyTypeCode: "4D Sed",
-		BodyTypeName: "(четырёхдверный седан) 4D Sed / Sedan",
+		SeriesCodes:         []string{"XV70"},
+		YearFrom:            2021,
+		YearTo:              intPtr(2023),
+		Name:                "GR Sport",
+		BodyTypeID:          intPtr(101),
+		BodyTypeName:        "4D Sed",
+		BodyTypeDescription: "(четырёхдверный седан) 4D Sed / Sedan",
 	}
 	got := formatVehicleGroupBodyAnalogueVehicle(source, body)
 	want := "Toyota Camry / Тойота Камри 8 поколение рестайлинг (2021, 2022, 2023 годы выпуска) для рынка Китая в кузове GR Sport (XV70) 4D Sed / Sedan (четырёхдверный седан)"
@@ -132,5 +134,57 @@ func TestExpandedProductionYearsUsesSingularForOneYear(t *testing.T) {
 
 	if got, want := expandedProductionYears(2020, intPtr(2020)), "(2020 год выпуска)"; got != want {
 		t.Fatalf("unexpected one-year text: got %q, want %q", got, want)
+	}
+}
+
+func TestFormatVehicleGroupBodyAnalogueBodyTypeUsesCataloguePresentation(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range []struct {
+		name string
+		body vehicleGroupBodyAnalogueBody
+		want string
+	}{
+		{
+			name: "expanded description with workbook synonyms",
+			body: vehicleGroupBodyAnalogueBody{
+				BodyTypeID: intPtr(101), BodyTypeName: "4D Sed", BodyTypeTitle: "4D седан",
+				BodyTypeDescription: "(четырёхдверный седан) 4D Sed (Sedan)",
+			},
+			want: "4D Sed (Sedan) (четырёхдверный седан)",
+		},
+		{
+			name: "free description does not inject lookup label",
+			body: vehicleGroupBodyAnalogueBody{
+				BodyTypeID: intPtr(101), BodyTypeName: "4D Sed", BodyTypeTitle: "4D седан",
+				BodyTypeDescription: "  Четырёхдверный   седан  ",
+			},
+			want: "Четырёхдверный седан",
+		},
+		{
+			name: "short name fallback",
+			body: vehicleGroupBodyAnalogueBody{
+				BodyTypeID: intPtr(101), BodyTypeName: " 4D   Sed ", BodyTypeTitle: "4D седан",
+				BodyTypeDescription: "  ",
+			},
+			want: "4D Sed",
+		},
+		{
+			name: "title fallback when label is unavailable",
+			body: vehicleGroupBodyAnalogueBody{BodyTypeTitle: " 4D   седан "},
+			want: "4D седан",
+		},
+		{
+			name: "unselected nullable body type",
+			body: vehicleGroupBodyAnalogueBody{},
+			want: "",
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			if got := formatVehicleGroupBodyAnalogueBodyType(test.body); got != test.want {
+				t.Fatalf("body type text = %q, want %q", got, test.want)
+			}
+		})
 	}
 }

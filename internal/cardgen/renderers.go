@@ -42,8 +42,11 @@ func registerDefaultRenderers(engine *Engine) {
 	engine.Register("applicability_steering", renderApplicabilitySteering)
 	engine.Register("applicability_annotations", renderApplicabilityAnnotations)
 	engine.Register("applicability_calibration", renderApplicabilityCalibration)
+	engine.Register("applicability_quality_note", renderApplicabilityQualityNote)
+	engine.Register("applicability_technical_notes", renderApplicabilityTechnicalNotes)
 	engine.Register("option_adas_camera", renderOptionADASCamera)
 	engine.Register("option_sun_strip", renderOptionSunStrip)
+	engine.Register("package_glass", renderPackageGlass)
 }
 
 // renderProductIntro builds the introductory product sentence with glass type,
@@ -92,9 +95,9 @@ func renderVehicleApplicability(input Input, _ SnapshotLine) (string, error) {
 	}
 	result := "для авто: " + strings.Join(input.VehicleApplicability, " / ")
 	switch strings.ToUpper(strings.TrimSpace(input.SteeringPositionCode)) {
-	case "L":
+	case "L", "LHD":
 		result += " (руль слева)"
-	case "R":
+	case "R", "RHD":
 		result += " (руль справа)"
 	}
 	return result + ".", nil
@@ -326,14 +329,11 @@ func renderHeating(input Input, _ SnapshotLine) (string, error) {
 	case film:
 		text = "полный обогрев всего стекла, тип обогрева - плёночный (токообогреваемое покрытие)"
 	}
-	if parameterFirst(input.Parameter("connector_type").Codes) == "original" {
-		if text != "" {
-			text += " "
-		}
-		text += "с оригинальными коннекторами (фишками разъемов)"
-	}
 	if text == "" {
 		return "", nil
+	}
+	if parameterFirst(input.Parameter("connector_type").Codes) == "original" {
+		text += " с оригинальными коннекторами (фишками разъемов)"
 	}
 	return text + ";", nil
 }
@@ -472,10 +472,11 @@ func renderManufacturerArticles(input Input, _ SnapshotLine) (string, error) {
 	if strings.TrimSpace(input.Eurocode) != "" {
 		values = append(values, strings.TrimSpace(input.Eurocode))
 	}
-	if strings.TrimSpace(input.ProductArticleNum) != "" {
-		values = append(values, strings.TrimSpace(input.ProductArticleNum))
+	articles := make([]BrandArticle, 0, len(input.BrandArticles)+1)
+	if article := strings.TrimSpace(input.ProductArticleNum); article != "" {
+		articles = append(articles, BrandArticle{BrandCode: input.Brand.Code, Article: article})
 	}
-	articles := append([]BrandArticle(nil), input.BrandArticles...)
+	articles = append(articles, input.BrandArticles...)
 	sort.SliceStable(articles, func(left int, right int) bool {
 		return brandArticleOrder(articles[left].BrandCode) < brandArticleOrder(articles[right].BrandCode)
 	})
@@ -590,6 +591,63 @@ func renderApplicabilityCalibration(input Input, _ SnapshotLine) (string, error)
 	}
 
 	return "Важно: " + text + "!", nil
+}
+
+// renderApplicabilityQualityNote selects the workbook's OEM, ARG, or analogue
+// explanation using the actual product class and applicable vehicle makes.
+func renderApplicabilityQualityNote(input Input, _ SnapshotLine) (string, error) {
+	brand := strings.TrimSpace(input.Brand.Name)
+	if brand == "" {
+		brand = strings.TrimSpace(input.Brand.DisplayName)
+	}
+	makes := uniqueStrings(input.VehicleBrandNames)
+	if brand == "" || len(makes) == 0 {
+		return "", nil
+	}
+
+	prefix := "стекло " + brand + " "
+	makeNames := strings.Join(makes, " / ")
+	switch {
+	case input.HasProductClass("OEM") && strings.EqualFold(strings.TrimSpace(input.Brand.Code), "OEM"):
+		return prefix + "в данной комплектации идёт на сборочный конвейер в оригинале, отсутствует лишь логотип " + makeNames + ", чаще всего поставляется в страховые компании для замены повреждённых оригинальных стёкол на равнозначные новые, когда важна и цена, и максимальное качество;", nil
+	case input.HasProductClass("OEM"):
+		return prefix + "является оригиналом, поставляется на сборочный конвейер завода изготовителя " + makeNames + ", а так же в автосалоны официальных дилеров данной марки, где цена учитывает, и высокое качество, и плату за сам бренд;", nil
+	case input.HasProductClass("ARG"):
+		return prefix + "полностью соответствует максимальному качеству и всем характеристикам оригинального стекла марки " + makeNames + ", т.к. изготовлено сертифицированным производителем оригинальных стёкол, поставляющим их, как на автомобильный конвейер, так и ведущим автосервисам по замене стёкол, является идеальным вариантом по соотношению цена/качество;", nil
+	default:
+		return prefix + "является аналогом по качеству и характеристикам, предъявляемым к стеклам автомобилей марки " + makeNames + ", но чётко соответствует заявленной комплектации, подходит, как эконом вариант, для установки специалистами, умеющими работать с подобными стеклами;", nil
+	}
+}
+
+// renderApplicabilityTechnicalNotes includes supplier or manually maintained
+// technical notes only when the product has an explicit source value.
+func renderApplicabilityTechnicalNotes(input Input, _ SnapshotLine) (string, error) {
+	text := strings.TrimSpace(input.SourceTechData)
+	if text == "" {
+		return "", nil
+	}
+	return "Технические особенности: " + text, nil
+}
+
+// renderPackageGlass describes the one glass supplied, using only known
+// Eurocode glass types from the workbook or the existing type catalogue.
+func renderPackageGlass(input Input, _ SnapshotLine) (string, error) {
+	typeName := ""
+	switch strings.ToUpper(strings.TrimSpace(input.EurocodeGlassTypeCode)) {
+	case "A", "C":
+		typeName = "ветровое (лобовое)"
+	case "B":
+		typeName = "заднего вида (заднее)"
+	case "L":
+		typeName = "боковое (левой стороны)"
+	case "R":
+		typeName = "боковое (правой стороны)"
+	case "F", "G":
+		typeName = strings.ToLower(glassTypeTitle(input.EurocodeGlassTypeCode))
+	default:
+		return "", nil
+	}
+	return "Стекло " + typeName + " - 1 шт.;", nil
 }
 
 // renderOptionSunStrip emits the options-section explanation whenever a
@@ -947,7 +1005,7 @@ func brandArticleOrder(code string) int {
 	switch strings.ToUpper(strings.TrimSpace(code)) {
 	case "AGC":
 		return 10
-	case "FYG":
+	case "FYG", "FUYAO", "FUYAO GLASS":
 		return 20
 	case "PILKINGTON":
 		return 30

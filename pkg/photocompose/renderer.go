@@ -103,11 +103,14 @@ func New(config Config) (*Renderer, error) {
 // Render accepts trusted local source/template paths. Callers should snapshot
 // mutable storage before calling and verify its provenance when publishing.
 func (r *Renderer) Render(ctx context.Context, request Request) (*Result, error) {
-	if request.Mode != "main" && request.Mode != "frame" && request.Mode != "equipment" {
+	if request.Mode != "main" && request.Mode != "frame" && request.Mode != "equipment" && request.Mode != "catalog" && request.Mode != "options" {
 		return nil, fmt.Errorf("unknown composition mode")
 	}
 	if request.Mode == "main" && len(request.Texts) != 5 {
 		return nil, fmt.Errorf("main composition requires five text fields")
+	}
+	if request.Mode == "catalog" && len(request.Texts) != 3 {
+		return nil, fmt.Errorf("catalog composition requires three text fields")
 	}
 	inputs := []string{request.SourcePath}
 	if request.Mode == "equipment" {
@@ -115,7 +118,7 @@ func (r *Renderer) Render(ctx context.Context, request Request) (*Result, error)
 			return nil, fmt.Errorf("equipment composition requires one to four sources")
 		}
 		inputs = request.SourcePaths
-	} else if request.TemplatePath == "" {
+	} else if (request.Mode == "main" || request.Mode == "frame") && request.TemplatePath == "" {
 		return nil, fmt.Errorf("composition requires a template")
 	}
 	if request.TemplatePath != "" {
@@ -136,7 +139,10 @@ func (r *Renderer) Render(ctx context.Context, request Request) (*Result, error)
 	}
 	defer os.RemoveAll(work)
 	output := filepath.Join(work, "out.webp")
-	args := []string{filepath.Join(r.config.ScriptsDir, "render.py"), "--mode", request.Mode, "--source", request.SourcePath, "--template", request.TemplatePath, "--output", output}
+	args := []string{filepath.Join(r.config.ScriptsDir, "render.py"), "--mode", request.Mode, "--source", request.SourcePath, "--output", output}
+	if request.TemplatePath != "" {
+		args = append(args, "--template", request.TemplatePath)
+	}
 	if request.Mode == "equipment" {
 		args = args[:1]
 		args = append(args, "--mode", "equipment", "--output", output)
@@ -146,15 +152,16 @@ func (r *Renderer) Render(ctx context.Context, request Request) (*Result, error)
 		if request.TemplatePath != "" {
 			args = append(args, "--template", request.TemplatePath)
 		}
-		labels, _ := json.Marshal(request.Labels)
-		labelPath := filepath.Join(work, "labels.json")
-		if err := os.WriteFile(labelPath, labels, 0o600); err != nil {
-			return nil, err
-		}
-		args = append(args, "--texts", labelPath)
 	}
-	if request.Mode == "main" {
-		data, err := json.Marshal(request.Texts)
+	if request.Mode == "main" || request.Mode == "catalog" || request.Mode == "equipment" || request.Mode == "options" {
+		values := request.Texts
+		if request.Mode == "equipment" || request.Mode == "options" {
+			values = request.Labels
+		}
+		if values == nil {
+			values = []string{}
+		}
+		data, err := json.Marshal(values)
 		if err != nil {
 			return nil, err
 		}

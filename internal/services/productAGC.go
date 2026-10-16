@@ -561,6 +561,12 @@ func withProductParseTransaction(
 		}
 	}()
 
+	// Products can change the glass-kind scope used by photo variants. Acquire
+	// the source lock before callbacks take explicit product/parameter row locks.
+	if err = lockPhotoVariantSources(ctx, conn); err != nil {
+		return err
+	}
+
 	if err = fn(); err != nil {
 		return err
 	}

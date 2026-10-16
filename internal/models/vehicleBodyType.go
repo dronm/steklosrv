@@ -11,12 +11,14 @@ const vehicleBodyTypeRelation = "public.vehicle_body_types"
 
 // VehicleBodyType is an object model for insert/update and collection/detail selects.
 type VehicleBodyType struct {
-	ID        int       `json:"id" primaryKey:"true" srvCalc:"true"`
-	Code      string    `json:"code" required:"true"`
-	Name      string    `json:"name" required:"true"`
-	IsActive  bool      `json:"is_active" required:"true"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	ID          int       `json:"id" primaryKey:"true" srvCalc:"true"`
+	Name        string    `json:"name" required:"true"`
+	ArticleCode *string   `json:"article_code"`
+	Title       *string   `json:"title"`
+	Description *string   `json:"description"`
+	IsActive    bool      `json:"is_active" required:"true"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
 }
 
 func (m VehicleBodyType) Relation() string {

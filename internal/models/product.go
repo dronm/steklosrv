@@ -42,6 +42,7 @@ type Product struct {
 	ArticleNum                  string             `json:"article_num" required:"true"`
 	ProductBrandID              int                `json:"product_brand_id" required:"true"`
 	OriginalProductBrandID      *int               `json:"original_product_brand_id"`
+	OriginalBrand               *string            `json:"original_brand"`
 	ProcessingComment           *string            `json:"processing_comment"`
 	ProductClass                []ProductClassList `json:"product_class" required:"true"`
 	SupplierID                  int                `json:"supplier_id" required:"true"`

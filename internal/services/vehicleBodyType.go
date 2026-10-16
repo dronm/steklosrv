@@ -47,10 +47,13 @@ func (s *VehicleBodyTypeService) Create(ctx context.Context, input modelbind.Mod
 	if err := s.requireDB(); err != nil {
 		return nil, err
 	}
+	if err := normalizeAndValidateVehicleBodyType(input.Model, true); err != nil {
+		return nil, err
+	}
 
 	result, err := webapp.InsertModelInput(ctx, s.DB, input, nil)
 	if err != nil {
-		return nil, fmt.Errorf("insert vehicleBodyType: %w", err)
+		return nil, vehicleBodyTypeWriteError("insert", err)
 	}
 
 	return result, nil
@@ -74,6 +77,9 @@ func (s *VehicleBodyTypeService) Update(
 	if input.Keys.ID <= 0 {
 		return wmodels.RowsAffectedResponse{}, webapp.BadRequest("vehicleBodyType id is required", nil)
 	}
+	if err := normalizeAndValidateVehicleBodyType(input.Input.Model, input.Input.IsPresent("name")); err != nil {
+		return wmodels.RowsAffectedResponse{}, err
+	}
 
 	rowsAffected, err := webapp.UpdateModelInput(
 		ctx,
@@ -83,7 +89,7 @@ func (s *VehicleBodyTypeService) Update(
 		nil,
 	)
 	if err != nil {
-		return wmodels.RowsAffectedResponse{}, fmt.Errorf("update vehicleBodyType %d: %w", input.Keys.ID, err)
+		return wmodels.RowsAffectedResponse{}, vehicleBodyTypeWriteError("update", err)
 	}
 
 	if rowsAffected == 0 {
@@ -108,12 +114,33 @@ func (s *VehicleBodyTypeService) Delete(ctx context.Context, id int) (wmodels.Ro
 		return wmodels.RowsAffectedResponse{}, webapp.BadRequest("vehicleBodyType id is required", nil)
 	}
 
-	rowsAffected, err := webapp.DeleteModel(
-		ctx,
-		s.DB,
-		[]types.DBModel{models.VehicleBodyTypeKey{ID: id}},
-		nil,
-	)
+	pool, connID, err := s.DB.GetPrimary(ctx)
+	if err != nil {
+		return wmodels.RowsAffectedResponse{}, fmt.Errorf("get vehicle body type connection: %w", err)
+	}
+	defer s.DB.Release(pool, connID)
+	var rowsAffected int64
+	err = withVehicleBodyTypeReferenceTransaction(ctx, pool.Conn(), func() error {
+		if err := lockPhotoVariantSources(ctx, pool.Conn()); err != nil {
+			return err
+		}
+		var lockedID int
+		if err := pool.Conn().QueryRow(ctx, `SELECT id FROM public.vehicle_body_types WHERE id = $1 FOR UPDATE`, id).Scan(&lockedID); err != nil {
+			if errors.Is(err, ds.ErrNoRows) {
+				return webapp.NotFound("vehicleBodyType not found", map[string]any{"id": id})
+			}
+			return err
+		}
+		used, err := vehicleBodyTypeUsedByLegacyVehicles(ctx, pool.Conn(), id)
+		if err != nil {
+			return err
+		}
+		if used {
+			return webapp.Conflict("vehicle body type is used by vehicles", map[string]any{"id": id})
+		}
+		rowsAffected, err = webapp.DeleteModelWithConn(ctx, pool.Conn(), []types.DBModel{models.VehicleBodyTypeKey{ID: id}}, nil)
+		return err
+	})
 	if err != nil {
 		return wmodels.RowsAffectedResponse{}, fmt.Errorf("delete vehicleBodyType %d: %w", id, err)
 	}
@@ -160,8 +187,8 @@ func (s *VehicleBodyTypeService) List(ctx context.Context, params modelbind.Coll
 	}
 
 	return wmodels.CollectionResponse[*models.VehicleBodyType]{
-		Rows:  rows,
-		Agg: total,
+		Rows: rows,
+		Agg:  total,
 	}, nil
 }
 

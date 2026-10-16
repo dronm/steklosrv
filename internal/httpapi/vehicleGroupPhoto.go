@@ -13,6 +13,14 @@ import (
 )
 
 func vehicleGroupPhotoRoutes(api *webapp.Group) {
+	siteCardRoutes(api)
+	api.GET(
+		"/vehicle-groups/{vehicleGroupID}/site-cards",
+		webapp.WithName("vehicleGroup.siteCards"),
+		webapp.WithPermission("vehicleGroup.detail"),
+		webapp.WithService("VehicleGroupPhoto", "SiteCards"),
+		webapp.WithBinder(siteCardScopeBinder()),
+	)
 	vehicleGroupVehiclePhotoRoutes(api)
 	vehicleGroupCommonPhotoRoutes(api)
 	api.GET(
@@ -43,6 +51,16 @@ func vehicleGroupPhotoRoutes(api *webapp.Group) {
 		webapp.WithService("VehicleGroupPhoto", "Delete"),
 		webapp.WithBinder(vehicleGroupPhotoActionBinder(false)),
 	)
+}
+
+func siteCardScopeBinder() webapp.Binder {
+	bind := vehiclePhotoScopeBinder(false)
+	return func(r *http.Request) (any, error) {
+		if len(r.URL.Query()["glass_kind"]) > 1 {
+			return nil, webapp.BadRequest("glass_kind must be supplied at most once", nil)
+		}
+		return bind(r)
+	}
 }
 
 func vehicleGroupPhotoSettingsBinder() webapp.Binder {

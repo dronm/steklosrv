@@ -28,6 +28,7 @@ func TestEquipmentCollageMultipart(t *testing.T) {
 			var body bytes.Buffer
 			writer := multipart.NewWriter(&body)
 			writer.WriteField("sources", test.sources)
+			writer.WriteField("glass_kind", "windshield")
 			writer.WriteField("logo", "true")
 			writer.WriteField("option_signature", strings.Repeat("b", 64))
 			if test.upload {
@@ -54,7 +55,7 @@ func TestEquipmentCollageMultipart(t *testing.T) {
 					}
 				}
 			}()
-			if !input.Logo || input.GroupID != 7 || len(input.Components) != 3 || input.Components[0].SourceItemID != 42 || input.Components[1].Upload.Reader == nil || input.OptionSignature != strings.Repeat("b", 64) {
+			if !input.Logo || input.GroupID != 7 || input.GlassKind != "windshield" || len(input.Components) != 3 || input.Components[0].SourceItemID != 42 || input.Components[1].Upload.Reader == nil || input.OptionSignature != strings.Repeat("b", 64) {
 				t.Fatalf("unexpected input: %+v", input)
 			}
 		})

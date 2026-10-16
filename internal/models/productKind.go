@@ -11,13 +11,14 @@ const productKindRelation = "public.product_kinds"
 
 // ProductKind classifies products by their physical purpose.
 type ProductKind struct {
-	ID        int       `json:"id" primaryKey:"true" srvCalc:"true"`
-	Code      string    `json:"code" required:"true"`
-	Name      string    `json:"name" required:"true"`
-	SortOrder int       `json:"sort_order" required:"true"`
-	IsActive  bool      `json:"is_active" required:"true"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	ID           int       `json:"id" primaryKey:"true" srvCalc:"true"`
+	Code         string    `json:"code" required:"true"`
+	Name         string    `json:"name" required:"true"`
+	PhotoCaption string    `json:"photo_caption"`
+	SortOrder    int       `json:"sort_order" required:"true"`
+	IsActive     bool      `json:"is_active" required:"true"`
+	CreatedAt    time.Time `json:"created_at"`
+	UpdatedAt    time.Time `json:"updated_at"`
 }
 
 func (m ProductKind) Relation() string {

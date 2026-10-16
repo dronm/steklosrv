@@ -19,25 +19,25 @@ type vehicleGroupGlassSummaryProductRow struct {
 	LineNum          int
 	ProductID        int
 	Eurocode         *string
-	Acoustic         bool
-	Athermal         bool
-	SolarControl     bool
-	Projection       bool
-	SunStrip         *string
-	Steering         *string
-	RainSensor       bool
-	LightSensor      bool
-	HumiditySensor   bool
-	Camera           bool
-	CameraCount      *int
-	CameraHeat       bool
-	WiperHeat        bool
-	FullHeatWire     bool
-	FullHeatFilm     bool
-	Antenna          bool
-	EraAntenna       bool
-	GPSAntenna       bool
-	TVAntenna        bool
+	Acoustic         bool    `json:"acoustic"`
+	Athermal         bool    `json:"athermal"`
+	SolarControl     bool    `json:"solar_control"`
+	Projection       bool    `json:"projection"`
+	SunStrip         *string `json:"sun_strip"`
+	Steering         *string `json:"steering"`
+	RainSensor       bool    `json:"rain_sensor"`
+	LightSensor      bool    `json:"light_sensor"`
+	HumiditySensor   bool    `json:"humidity_sensor"`
+	Camera           bool    `json:"camera"`
+	CameraCount      *int    `json:"camera_count"`
+	CameraHeat       bool    `json:"camera_heat"`
+	WiperHeat        bool    `json:"wiper_heat"`
+	FullHeatWire     bool    `json:"full_heat_wire"`
+	FullHeatFilm     bool    `json:"full_heat_film"`
+	Antenna          bool    `json:"antenna"`
+	EraAntenna       bool    `json:"era_antenna"`
+	GPSAntenna       bool    `json:"gps_antenna"`
+	TVAntenna        bool    `json:"tv_antenna"`
 	Brand            string
 	ArticleNum       string
 }
@@ -273,6 +273,10 @@ func (s *VehicleGroupGlassService) RemoveSummaryClass(
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
+	if err := lockPhotoVariantSources(ctx, tx); err != nil {
+		return nil, err
+	}
+
 	if _, err := tx.Exec(
 		ctx,
 		"SELECT pg_advisory_xact_lock($1::integer, $2::integer)",
@@ -482,7 +486,7 @@ func validateVehicleGroupSummaryVariant(
 
 func loadVehicleGroupGlassSummaryColumns(
 	ctx context.Context,
-	queryer ds.Tx,
+	queryer vehicleGroupAnalogueQueryer,
 ) ([]models.VehicleGroupGlassSummaryColumn, error) {
 	rows, err := queryer.Query(ctx, `
 		SELECT code, label, sort_order, is_conditionable
@@ -629,25 +633,25 @@ func loadVehicleGroupGlassSummaryRows(
 			binding.line_num,
 			product.id,
 			product.eurocode,
-			'acoustic'::public.glass_property = ANY(product.glass_property),
-			'athermal'::public.glass_property = ANY(product.glass_property),
-			'solar_control'::public.glass_property = ANY(product.glass_property),
-			'hud'::public.glass_property = ANY(product.glass_property),
-			sun_strip.name_short,
-			product.vehicle_steering_position_code,
-			COALESCE(feature.rain_sensor, false),
-			COALESCE(feature.light_sensor, false),
-			COALESCE(feature.humidity_sensor, false),
-			COALESCE(feature.adas_camera, false),
-			camera_count.integer_value,
-			COALESCE(feature.camera_heat, false),
-			COALESCE(feature.wiper_heat, false),
-			COALESCE(feature.full_heat_wire, false),
-			COALESCE(feature.full_heat_film, false),
-			COALESCE(feature.antenna, false),
-			COALESCE(feature.era_glonass_antenna, false),
-			COALESCE(feature.gps_antenna, false),
-			COALESCE(feature.tv_antenna, false),
+			summary_product.acoustic,
+			summary_product.athermal,
+			summary_product.solar_control,
+			summary_product.projection,
+			summary_product.sun_strip,
+			summary_product.steering,
+			summary_product.rain_sensor,
+			summary_product.light_sensor,
+			summary_product.humidity_sensor,
+			summary_product.camera,
+			summary_product.camera_count,
+			summary_product.camera_heat,
+			summary_product.wiper_heat,
+			summary_product.full_heat_wire,
+			summary_product.full_heat_film,
+			summary_product.antenna,
+			summary_product.era_antenna,
+			summary_product.gps_antenna,
+			summary_product.tv_antenna,
 			COALESCE(NULLIF(btrim(product_brand.name), ''), '-'),
 			product.article_num
 		FROM applicable_binding AS binding
@@ -663,39 +667,7 @@ func loadVehicleGroupGlassSummaryRows(
 			ON product_class.code = class_item.value->>'code'
 		LEFT JOIN public.product_brands AS product_brand
 			ON product_brand.id = product.product_brand_id
-		LEFT JOIN public.sun_strip_colors AS sun_strip
-			ON sun_strip.id = product.sun_strip_color_id
-		LEFT JOIN LATERAL (
-			SELECT
-				bool_or(feature_item.value->>'glass_feature_code' = 'rain_sensor') AS rain_sensor,
-				bool_or(feature_item.value->>'glass_feature_code' = 'light_sensor') AS light_sensor,
-				bool_or(feature_item.value->>'glass_feature_code' = 'humidity_sensor') AS humidity_sensor,
-				bool_or(feature_item.value->>'glass_feature_code' = 'adas_camera') AS adas_camera,
-				bool_or(feature_item.value->>'glass_feature_code' = 'camera_heat') AS camera_heat,
-				bool_or(feature_item.value->>'glass_feature_code' = 'wiper_heat') AS wiper_heat,
-				bool_or(feature_item.value->>'glass_feature_code' = 'full_heat_wire') AS full_heat_wire,
-				bool_or(feature_item.value->>'glass_feature_code' = 'full_heat_film') AS full_heat_film,
-				bool_or(feature_item.value->>'glass_feature_code' = 'antenna') AS antenna,
-				bool_or(feature_item.value->>'glass_feature_code' = 'era_glonass_antenna') AS era_glonass_antenna,
-				bool_or(feature_item.value->>'glass_feature_code' = 'gps_antenna') AS gps_antenna,
-				bool_or(feature_item.value->>'glass_feature_code' = 'tv_antenna') AS tv_antenna
-			FROM jsonb_array_elements(
-				CASE
-					WHEN jsonb_typeof(product.features) = 'array' THEN product.features
-					ELSE '[]'::jsonb
-				END
-			) AS feature_item(value)
-			WHERE COALESCE(feature_item.value->'value', 'true'::jsonb) <> 'false'::jsonb
-		) AS feature ON true
-		LEFT JOIN LATERAL (
-			SELECT parameter_value.integer_value
-			FROM public.product_feature_parameter_values AS parameter_value
-			WHERE parameter_value.product_id = product.id
-				AND parameter_value.parameter_code = 'camera_count'
-				AND parameter_value.integer_value IS NOT NULL
-			ORDER BY parameter_value.line_num, parameter_value.id
-			LIMIT 1
-		) AS camera_count ON true
+		CROSS JOIN LATERAL (`+vehicleGroupGlassSummaryProductProjectionSQL+`) AS summary_product
 		WHERE class_item.value->>'is_selected' = 'true'
 		ORDER BY
 			product_class.summary_sort_order,

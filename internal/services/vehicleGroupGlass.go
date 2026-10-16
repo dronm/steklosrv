@@ -307,6 +307,10 @@ func (s *VehicleGroupGlassService) Distribute(
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
+	if err := lockPhotoVariantSources(ctx, tx); err != nil {
+		return nil, err
+	}
+
 	if _, err := tx.Exec(
 		ctx,
 		"SELECT pg_advisory_xact_lock($1::integer, $2::integer)",

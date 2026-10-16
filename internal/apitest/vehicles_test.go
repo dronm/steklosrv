@@ -67,6 +67,7 @@ func TestVehicleBrandCRUD(t *testing.T) {
 		BasePath: "/api/vehicle-brands",
 		CreateBody: map[string]any{
 			"name":          TestID("vehicle_brand"),
+			"name_short":    "TST",
 			"name_rus":      "Тестовая марка",
 			"default_name":  "rus",
 			"name_variants": "Тестовая марка, Марка",
@@ -75,6 +76,7 @@ func TestVehicleBrandCRUD(t *testing.T) {
 		},
 		UpdateBody: map[string]any{
 			"name_rus":      "Обновленная марка",
+			"name_short":    "UPD",
 			"name_variants": "Обновленная марка, Марка",
 		},
 		KeyFromBody: IDKey,
@@ -83,6 +85,9 @@ func TestVehicleBrandCRUD(t *testing.T) {
 
 			if IntFromJSON(t, detail, "country_id") != countryID {
 				t.Fatalf("expected country_id %d, got %v", countryID, detail["country_id"])
+			}
+			if detail["name_short"] != "TST" {
+				t.Fatalf("expected name_short TST, got %v", detail["name_short"])
 			}
 		},
 		CheckUpdated: func(t *testing.T, detail map[string]any) {
@@ -94,6 +99,9 @@ func TestVehicleBrandCRUD(t *testing.T) {
 
 			if detail["name_variants"] != "Обновленная марка, Марка" {
 				t.Fatalf("expected updated name_variants, got %v", detail["name_variants"])
+			}
+			if detail["name_short"] != "UPD" {
+				t.Fatalf("expected updated name_short UPD, got %v", detail["name_short"])
 			}
 		},
 	})
@@ -112,6 +120,7 @@ func TestVehicleModelCRUD(t *testing.T) {
 		CreateBody: map[string]any{
 			"vehicle_brand_id": brandID,
 			"name":             TestID("vehicle_model"),
+			"name_short":       "Model short name",
 			"name_rus":         "Тестовая модель",
 			"default_name":     "rus",
 			"name_variants":    "Тестовая модель, Модель",
@@ -120,14 +129,24 @@ func TestVehicleModelCRUD(t *testing.T) {
 		},
 		UpdateBody: map[string]any{
 			"name_rus":      "Обновленная модель",
+			"name_short":    "Updated model short name",
 			"name_variants": "Обновленная модель, Модель",
 		},
 		KeyFromBody: IDKey,
+		CheckCreated: func(t *testing.T, detail map[string]any) {
+			t.Helper()
+			if detail["name_short"] != "Model short name" {
+				t.Fatalf("expected name_short Model short name, got %v", detail["name_short"])
+			}
+		},
 		CheckUpdated: func(t *testing.T, detail map[string]any) {
 			t.Helper()
 
 			if detail["name_rus"] != "Обновленная модель" {
 				t.Fatalf("expected updated name_rus, got %v", detail["name_rus"])
+			}
+			if detail["name_short"] != "Updated model short name" {
+				t.Fatalf("expected updated model name_short, got %v", detail["name_short"])
 			}
 		},
 	})
@@ -137,34 +156,76 @@ func TestVehicleBodyTypeCRUD(t *testing.T) {
 	c := NewClient(t)
 	c.Login(t)
 
-	code := TestID("vehicle_body_type")
+	name := TestID("vehicle_body_type")
+	articleCode := TestID("vehicle_body_type_article")
 	RunGeneratedKeyCRUD(t, c, GeneratedKeyCRUDCase{
 		Name:     "vehicle body type",
 		BasePath: "/api/vehicle-body-types",
 		CreateBody: map[string]any{
-			"code":      code,
-			"name":      "Test vehicle body type",
-			"is_active": true,
+			"name":         name,
+			"article_code": articleCode,
+			"title":        "Sedan body",
+			"description":  "Detailed sedan description",
+			"is_active":    true,
 		},
 		UpdateBody: map[string]any{
-			"name": "Updated vehicle body type",
+			"name":         name + " updated",
+			"article_code": nil,
+			"title":        "Updated sedan title",
+			"description":  nil,
 		},
 		KeyFromBody: IDKey,
 		CheckCreated: func(t *testing.T, detail map[string]any) {
 			t.Helper()
 
-			if detail["code"] != code {
-				t.Fatalf("expected vehicle body type code %q, got %v", code, detail["code"])
+			if detail["name"] != name || detail["article_code"] != articleCode || detail["title"] != "Sedan body" || detail["description"] != "Detailed sedan description" {
+				t.Fatalf("unexpected vehicle body type fields: %v", detail)
+			}
+			if _, exists := detail["code"]; exists {
+				t.Fatal("vehicle body type must not expose the removed generic code")
 			}
 		},
 		CheckUpdated: func(t *testing.T, detail map[string]any) {
 			t.Helper()
 
-			if detail["name"] != "Updated vehicle body type" {
-				t.Fatalf("expected updated vehicle body type name, got %v", detail["name"])
+			if detail["name"] != name+" updated" || detail["article_code"] != nil || detail["title"] != "Updated sedan title" || detail["description"] != nil {
+				t.Fatalf("unexpected updated vehicle body type fields: %v", detail)
 			}
 		},
 	})
+}
+
+func TestVehicleBodyTypeArticleCodeUniqueness(t *testing.T) {
+	c := NewClient(t)
+	c.Login(t)
+	firstID := createVehicleBodyType(t, c, "body_type_unique_first")
+	secondID := createVehicleBodyType(t, c, "body_type_unique_second")
+	firstPath := fmt.Sprintf("/api/vehicle-body-types/%d", firstID)
+	secondPath := fmt.Sprintf("/api/vehicle-body-types/%d", secondID)
+	firstCode := TestID("body_type_unique_first_article")
+	secondCode := TestID("body_type_unique_second_article")
+
+	c.DoJSON(t, http.MethodPost, "/api/vehicle-body-types", map[string]any{
+		"name":         TestID("body_type_duplicate_article"),
+		"article_code": firstCode,
+		"is_active":    true,
+	}, http.StatusConflict)
+	c.DoJSON(t, http.MethodPatch, secondPath, map[string]any{"article_code": firstCode}, http.StatusConflict)
+	detail := c.DoJSON(t, http.MethodGet, secondPath, nil, http.StatusOK)
+	if detail["article_code"] != secondCode {
+		t.Fatalf("a duplicate article-code update must preserve the saved value: %v", detail)
+	}
+
+	c.DoJSON(t, http.MethodPatch, firstPath, map[string]any{"article_code": " \t "}, http.StatusOK)
+	c.DoJSON(t, http.MethodPatch, secondPath, map[string]any{"article_code": nil}, http.StatusOK)
+	for _, path := range []string{firstPath, secondPath} {
+		detail := c.DoJSON(t, http.MethodGet, path, nil, http.StatusOK)
+		if detail["article_code"] != nil {
+			t.Fatalf("multiple unassigned article codes must be allowed: %v", detail)
+		}
+	}
+	c.DoJSON(t, http.MethodPatch, firstPath, map[string]any{"name": " \t "}, http.StatusBadRequest)
+	c.DoJSON(t, http.MethodPost, "/api/vehicle-body-types", map[string]any{"name": " \t ", "is_active": true}, http.StatusBadRequest)
 }
 
 func TestVehicleRegionCRUD(t *testing.T) {
@@ -328,14 +389,14 @@ func TestVehicleGroupBodyCRUD(t *testing.T) {
 	c.Login(t)
 
 	variantID := createVehicleGroupVariant(t, c, "vehicle_group_body_variant")
-	bodyTypeCode := createVehicleBodyTypeCatalogueItem(t, c, "vehicle_group_body_type")
+	bodyTypeID := createVehicleBodyType(t, c, "vehicle_group_body_type")
 
 	RunGeneratedKeyCRUD(t, c, GeneratedKeyCRUDCase{
 		Name:     "vehicle group body",
 		BasePath: "/api/vehicle-group-bodies",
 		CreateBody: map[string]any{
 			"vehicle_group_variant_id": variantID,
-			"body_type_code":           nil,
+			"vehicle_body_type_id":     nil,
 			"series_codes":             []string{"XV70", "XV75"},
 			"index_codes":              []string{"ASV70", "AXVH70"},
 			"year_from":                2017,
@@ -345,22 +406,22 @@ func TestVehicleGroupBodyCRUD(t *testing.T) {
 			"is_active":                true,
 		},
 		UpdateBody: map[string]any{
-			"body_type_code": bodyTypeCode,
-			"descr_cache":    "Updated Toyota Camry GR Sport 4D Sedan",
+			"vehicle_body_type_id": bodyTypeID,
+			"descr_cache":          "Updated Toyota Camry GR Sport 4D Sedan",
 		},
 		KeyFromBody: IDKey,
 		CheckCreated: func(t *testing.T, detail map[string]any) {
 			t.Helper()
 
-			if detail["body_type_code"] != nil {
-				t.Fatalf("expected nullable body_type_code, got %v", detail["body_type_code"])
+			if detail["vehicle_body_type_id"] != nil {
+				t.Fatalf("expected nullable vehicle_body_type_id, got %v", detail["vehicle_body_type_id"])
 			}
 		},
 		CheckUpdated: func(t *testing.T, detail map[string]any) {
 			t.Helper()
 
-			if detail["body_type_code"] != bodyTypeCode {
-				t.Fatalf("expected body_type_code %q, got %v", bodyTypeCode, detail["body_type_code"])
+			if IntFromJSON(t, detail, "vehicle_body_type_id") != bodyTypeID {
+				t.Fatalf("expected vehicle_body_type_id %d, got %v", bodyTypeID, detail["vehicle_body_type_id"])
 			}
 			if detail["descr_cache"] != "Updated Toyota Camry GR Sport 4D Sedan" {
 				t.Fatalf("expected updated body descr_cache, got %v", detail["descr_cache"])
@@ -369,17 +430,193 @@ func TestVehicleGroupBodyCRUD(t *testing.T) {
 	})
 }
 
+func TestVehicleGroupBodyTypeReferenceLifecycle(t *testing.T) {
+	c := NewClient(t)
+	c.Login(t)
+	variantID := createVehicleGroupVariant(t, c, "body_type_reference_variant")
+	bodyTypeID := createVehicleBodyType(t, c, "body_type_reference")
+	bodyID := createVehicleGroupBodyForVariant(t, c, variantID, "body_type_reference_body")
+	bodyPath := fmt.Sprintf("/api/vehicle-group-bodies/%d", bodyID)
+	typePath := fmt.Sprintf("/api/vehicle-body-types/%d", bodyTypeID)
+	t.Cleanup(func() { c.DeleteIgnore(t, bodyPath) })
+
+	c.DoJSON(t, http.MethodPatch, bodyPath, map[string]any{
+		"vehicle_body_type_id": bodyTypeID,
+	}, http.StatusOK)
+	c.DoJSON(t, http.MethodPatch, bodyPath, map[string]any{
+		"name": "Updated body name",
+	}, http.StatusOK)
+	detail := c.DoJSON(t, http.MethodGet, bodyPath, nil, http.StatusOK)
+	if IntFromJSON(t, detail, "vehicle_body_type_id") != bodyTypeID {
+		t.Fatalf("omitting vehicle_body_type_id must retain its reference: %v", detail)
+	}
+
+	for _, invalidID := range []int{0, -1} {
+		c.DoJSON(t, http.MethodPatch, bodyPath, map[string]any{
+			"vehicle_body_type_id": invalidID,
+		}, http.StatusBadRequest)
+	}
+	c.DoJSON(t, http.MethodPost, "/api/vehicle-group-bodies", map[string]any{
+		"vehicle_group_variant_id": variantID,
+		"vehicle_body_type_id":     2_000_000_000,
+		"year_from":                2020,
+		"is_active":                true,
+	}, http.StatusConflict)
+	c.DoJSON(t, http.MethodPatch, bodyPath, map[string]any{
+		"vehicle_body_type_id": 2_000_000_000,
+	}, http.StatusConflict)
+	c.DoJSON(t, http.MethodDelete, typePath, nil, http.StatusConflict)
+
+	renamed := TestID("body_type_reference_renamed")
+	c.DoJSON(t, http.MethodPatch, typePath, map[string]any{"name": renamed}, http.StatusOK)
+	typeDetail := c.DoJSON(t, http.MethodGet, typePath, nil, http.StatusOK)
+	if typeDetail["article_code"] != TestID("body_type_reference_article") || typeDetail["title"] != "Sedan body" || typeDetail["description"] != "Test vehicle body type description" {
+		t.Fatalf("omitting optional body-type fields must preserve them: %v", typeDetail)
+	}
+
+	params := mustCollectionParamsJSON(t, map[string]any{
+		"from":  0,
+		"count": 10,
+		"filter": []any{map[string]any{"f": map[string]any{
+			"id": map[string]any{"o": "eq", "v": bodyID},
+		}}},
+	})
+	listPath := "/api/vehicle-group-bodies?params=" + url.QueryEscape(params)
+	response := c.DoJSON(t, http.MethodGet, listPath, nil, http.StatusOK)
+	rows, ok := response["rows"].([]any)
+	if !ok || len(rows) != 1 {
+		t.Fatalf("expected one body row, got %v", response)
+	}
+	row, ok := rows[0].(map[string]any)
+	if !ok {
+		t.Fatalf("expected body row object, got %T", rows[0])
+	}
+	reference, ok := row["body_type"].(map[string]any)
+	if !ok || reference["descr"] != renamed {
+		t.Fatalf("body-type reference must use the current catalogue name: %v", row)
+	}
+	keys, ok := reference["keys"].(map[string]any)
+	if !ok || IntFromJSON(t, keys, "id") != bodyTypeID {
+		t.Fatalf("body-type reference must use its integer ID: %v", reference)
+	}
+	c.DoJSON(t, http.MethodPatch, typePath, map[string]any{"title": nil}, http.StatusOK)
+	typeDetail = c.DoJSON(t, http.MethodGet, typePath, nil, http.StatusOK)
+	if typeDetail["title"] != nil {
+		t.Fatalf("explicit NULL must clear the optional body-type title: %v", typeDetail)
+	}
+
+	c.DoJSON(t, http.MethodPatch, bodyPath, map[string]any{"vehicle_body_type_id": nil}, http.StatusOK)
+	detail = c.DoJSON(t, http.MethodGet, bodyPath, nil, http.StatusOK)
+	if detail["vehicle_body_type_id"] != nil {
+		t.Fatalf("explicit NULL must clear the body-type reference: %v", detail)
+	}
+	c.DoJSON(t, http.MethodDelete, typePath, nil, http.StatusOK)
+}
+
+func TestLegacyVehicleBodyTypeReferenceValidation(t *testing.T) {
+	c := NewClient(t)
+	c.Login(t)
+	vehicleID := createVehicle(t, c, "legacy_body_type_reference")
+	vehiclePath := fmt.Sprintf("/api/vehicles/%d", vehicleID)
+	detail := c.DoJSON(t, http.MethodGet, vehiclePath, nil, http.StatusOK)
+	body, ok := detail["body"].(map[string]any)
+	if !ok {
+		t.Fatalf("expected legacy body object, got %T", detail["body"])
+	}
+	bodyType, ok := body["body_type"].(map[string]any)
+	if !ok {
+		t.Fatalf("expected canonical body-type reference, got %v", body)
+	}
+	bodyTypeID := IntFromJSON(t, bodyType, "id")
+	if _, exists := bodyType["code"]; exists {
+		t.Fatalf("canonical legacy body-type reference must not contain code: %v", bodyType)
+	}
+
+	for _, invalid := range []map[string]any{
+		{"id": 0},
+		{"id": -1},
+		{"id": 1.5},
+		{"id": "1"},
+		{"id": 2_000_000_000},
+		{"code": "sedan", "name": "Sedan"},
+	} {
+		c.DoJSON(t, http.MethodPatch, vehiclePath, map[string]any{
+			"body": map[string]any{"body_type": invalid},
+		}, http.StatusBadRequest)
+		c.DoJSON(t, http.MethodPost, "/api/vehicles", map[string]any{
+			"brand":       detail["brand"],
+			"model":       detail["model"],
+			"generation":  detail["generation"],
+			"body":        map[string]any{"body_type": invalid},
+			"common_name": TestID("legacy_body_type_invalid_create"),
+			"is_active":   true,
+		}, http.StatusBadRequest)
+	}
+
+	body["body_type"] = map[string]any{"id": bodyTypeID, "name": "Stale client description"}
+	c.DoJSON(t, http.MethodPatch, vehiclePath, map[string]any{"body": body}, http.StatusOK)
+	detail = c.DoJSON(t, http.MethodGet, vehiclePath, nil, http.StatusOK)
+	body = detail["body"].(map[string]any)
+	bodyType = body["body_type"].(map[string]any)
+	typeDetail := c.DoJSON(t, http.MethodGet, fmt.Sprintf("/api/vehicle-body-types/%d", bodyTypeID), nil, http.StatusOK)
+	if bodyType["name"] != typeDetail["name"] {
+		t.Fatalf("legacy body-type write must use the canonical catalogue name: %v", bodyType)
+	}
+	renamed := TestID("legacy_body_type_renamed")
+	c.DoJSON(t, http.MethodPatch, fmt.Sprintf("/api/vehicle-body-types/%d", bodyTypeID), map[string]any{"name": renamed}, http.StatusOK)
+	detail = c.DoJSON(t, http.MethodGet, vehiclePath, nil, http.StatusOK)
+	body = detail["body"].(map[string]any)
+	bodyType = body["body_type"].(map[string]any)
+	if bodyType["name"] != renamed {
+		t.Fatalf("legacy detail must reflect the edited body-type name: %v", bodyType)
+	}
+	params := mustCollectionParamsJSON(t, map[string]any{
+		"from":  0,
+		"count": 10,
+		"filter": []any{map[string]any{"f": map[string]any{
+			"id": map[string]any{"o": "eq", "v": vehicleID},
+		}}},
+	})
+	response := c.DoJSON(t, http.MethodGet, "/api/vehicles?params="+url.QueryEscape(params), nil, http.StatusOK)
+	rows, ok := response["rows"].([]any)
+	if !ok || len(rows) != 1 {
+		t.Fatalf("expected one legacy vehicle row, got %v", response)
+	}
+	listed := rows[0].(map[string]any)
+	listedBody := listed["body"].(map[string]any)
+	listedType := listedBody["body_type"].(map[string]any)
+	if listedType["name"] != renamed {
+		t.Fatalf("legacy list must reflect the edited body-type name: %v", listedType)
+	}
+	c.DoJSON(t, http.MethodPatch, vehiclePath, map[string]any{"common_name": TestID("legacy_body_type_updated")}, http.StatusOK)
+	detail = c.DoJSON(t, http.MethodGet, vehiclePath, nil, http.StatusOK)
+	body = detail["body"].(map[string]any)
+	bodyType = body["body_type"].(map[string]any)
+	if IntFromJSON(t, bodyType, "id") != bodyTypeID {
+		t.Fatalf("omitting body must preserve its catalogue reference: %v", body)
+	}
+	c.DoJSON(t, http.MethodDelete, fmt.Sprintf("/api/vehicle-body-types/%d", bodyTypeID), nil, http.StatusConflict)
+
+	body["body_type"] = nil
+	c.DoJSON(t, http.MethodPatch, vehiclePath, map[string]any{"body": body}, http.StatusOK)
+	detail = c.DoJSON(t, http.MethodGet, vehiclePath, nil, http.StatusOK)
+	body = detail["body"].(map[string]any)
+	if body["body_type"] != nil {
+		t.Fatalf("explicit NULL must clear the legacy body-type reference: %v", body)
+	}
+}
+
 func TestVehicleGroupVariantMerge(t *testing.T) {
 	c := NewClient(t)
 	c.Login(t)
 
 	left := createVehicleGroupWithBase(t, c, "vehicle_merge_left")
 	right := createVehicleGroupWithBase(t, c, "vehicle_merge_right")
-	bodyTypeCode := createVehicleBodyTypeCatalogueItem(t, c, "vehicle_merge_body_type")
+	bodyTypeID := createVehicleBodyType(t, c, "vehicle_merge_body_type")
 
 	leftBody := c.DoJSON(t, http.MethodPost, "/api/vehicle-group-bodies", map[string]any{
 		"vehicle_group_variant_id": left.BaseVariantID,
-		"body_type_code":           bodyTypeCode,
+		"vehicle_body_type_id":     bodyTypeID,
 		"series_codes":             []string{"XV70"},
 		"index_codes":              []string{"CAMRY70"},
 		"year_from":                2021,
@@ -392,7 +629,7 @@ func TestVehicleGroupVariantMerge(t *testing.T) {
 
 	rightBody := c.DoJSON(t, http.MethodPost, "/api/vehicle-group-bodies", map[string]any{
 		"vehicle_group_variant_id": right.BaseVariantID,
-		"body_type_code":           bodyTypeCode,
+		"vehicle_body_type_id":     bodyTypeID,
 		"series_codes":             []string{"XV70"},
 		"index_codes":              []string{"DALSV70"},
 		"year_from":                2021,
@@ -880,29 +1117,22 @@ func createVehicleGroupVariant(t *testing.T, c *Client, prefix string) int {
 	return id
 }
 
-func createVehicleBodyTypeCatalogueItem(t *testing.T, c *Client, prefix string) string {
+func createVehicleBodyType(t *testing.T, c *Client, prefix string) int {
 	t.Helper()
 
-	ensureCatalogueGroup(t, c, "body_type")
-
-	itemCode := TestID(prefix)
-	path := "/api/catalogue-items/body_type/" + itemCode
-	c.DeleteIgnore(t, path)
-
-	c.DoJSON(t, http.MethodPost, "/api/catalogue-items", map[string]any{
-		"group_code": "body_type",
-		"item_code":  itemCode,
-		"name":       itemCode,
-		"attrs":      map[string]any{},
-		"sort_order": 100,
-		"is_active":  true,
+	created := c.DoJSON(t, http.MethodPost, "/api/vehicle-body-types", map[string]any{
+		"name":         TestID(prefix),
+		"article_code": TestID(prefix + "_article"),
+		"title":        "Sedan body",
+		"description":  "Test vehicle body type description",
+		"is_active":    true,
 	}, http.StatusCreated)
-
+	id := IntFromJSON(t, created, "id")
 	t.Cleanup(func() {
-		c.DeleteIgnore(t, path)
+		c.DeleteIgnore(t, fmt.Sprintf("/api/vehicle-body-types/%d", id))
 	})
 
-	return itemCode
+	return id
 }
 
 func createVehicleRegionCatalogueItem(t *testing.T, c *Client, prefix string) string {
@@ -932,6 +1162,7 @@ func createVehicleRegionCatalogueItem(t *testing.T, c *Client, prefix string) st
 
 func createVehicle(t *testing.T, c *Client, prefix string) int {
 	t.Helper()
+	bodyTypeID := createVehicleBodyType(t, c, prefix+"_body_type")
 
 	created := c.DoJSON(t, http.MethodPost, "/api/vehicles", map[string]any{
 		"brand": map[string]any{
@@ -964,8 +1195,8 @@ func createVehicle(t *testing.T, c *Client, prefix string) int {
 			"code": "sedan",
 			"name": "Седан",
 			"body_type": map[string]any{
-				"code": "sedan",
-				"name": "Седан",
+				"id":   bodyTypeID,
+				"name": "Stale client description",
 			},
 		},
 		"common_name": "Toyota Corolla X E150 sedan",

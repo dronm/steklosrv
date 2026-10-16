@@ -13,6 +13,7 @@ const vehicleBrandRelation = "public.vehicle_brands"
 type VehicleBrand struct {
 	ID               int                `json:"id" primaryKey:"true" srvCalc:"true"`
 	Name             string             `json:"name" required:"true"`
+	NameShort        *string            `json:"name_short" max:"16"`
 	NameRus          string             `json:"name_rus" required:"true"`
 	DefaultName      VehicleDefaultName `json:"default_name" required:"true" enum:"vehicle_default_name"`
 	NameVariants     *string            `json:"name_variants"`

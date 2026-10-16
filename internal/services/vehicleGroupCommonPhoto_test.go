@@ -1,8 +1,22 @@
 package services
 
 import (
+	"context"
 	"testing"
 )
+
+func TestCommonPhotoMutationsRequireExplicitGlassKind(t *testing.T) {
+	service := &VehicleGroupPhotoService{}
+	for _, kind := range []string{"", "unsupported"} {
+		input := VehicleGroupEditablePhotoInput{GroupID: 7, GlassKind: kind, Slot: "glass_inside"}
+		if _, err := service.CommonProcess(context.Background(), input); err == nil {
+			t.Fatal("processing accepted an absent or invalid glass kind")
+		}
+		if _, err := service.CommonDelete(context.Background(), input); err == nil {
+			t.Fatal("deletion accepted an absent or invalid glass kind")
+		}
+	}
+}
 
 func TestCommonPhotoScopeAndSources(t *testing.T) {
 	for _, test := range []struct {
@@ -18,7 +32,7 @@ func TestCommonPhotoScopeAndSources(t *testing.T) {
 		if !common || meaning != test.meaning || editablePhotoMeaning(test.slot) != test.meaning {
 			t.Fatalf("wrong AGC meaning for %s: %q", test.slot, meaning)
 		}
-		input := VehicleGroupEditablePhotoInput{GroupID: 7, Slot: test.slot, Texts: []string{"", "", "", "", ""}}
+		input := VehicleGroupEditablePhotoInput{GroupID: 7, GlassKind: "windshield", Slot: test.slot, Texts: []string{"", "", "", "", ""}}
 		if err := validateEditablePhotoProcessInput(input); err != nil {
 			t.Fatal(err)
 		}

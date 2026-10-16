@@ -1,0 +1,584 @@
+{
+	"$schema": "https://json-schema.org/draft/2020-12/schema",
+	"$id": "urn:steklo:site-card-preview:v1",
+	"title": "Steklo SiteCard preview contract v1",
+	"type": "object",
+	"additionalProperties": false,
+	"required": [
+		"contract_version",
+		"marketplace_code",
+		"vehicle_group_id",
+		"glass_kind",
+		"generated_at",
+		"cards",
+		"diagnostics"
+	],
+	"properties": {
+		"contract_version": {
+			"const": 1
+		},
+		"marketplace_code": {
+			"const": "site"
+		},
+		"vehicle_group_id": {
+			"type": "integer",
+			"minimum": 1
+		},
+		"glass_kind": {
+			"enum": [
+				"windshield",
+				"rear_glass",
+				"side_glass",
+				"other"
+			]
+		},
+		"generated_at": {
+			"type": "string",
+			"format": "date-time"
+		},
+		"cards": {
+			"type": "array",
+			"items": {
+				"$ref": "#/$defs/card"
+			}
+		},
+		"diagnostics": {
+			"type": "array",
+			"items": {
+				"$ref": "#/$defs/diagnostic"
+			}
+		}
+	},
+	"$defs": {
+		"diagnostic": {
+			"type": "object",
+			"additionalProperties": false,
+			"required": [
+				"code",
+				"message"
+			],
+			"properties": {
+				"code": {
+					"type": "string"
+				},
+				"message": {
+					"type": "string"
+				}
+			}
+		},
+		"coverage": {
+			"type": "object",
+			"additionalProperties": false,
+			"required": [
+				"body_id",
+				"subgroup_id",
+				"region_code",
+				"restyling_num",
+				"year_from",
+				"year_to",
+				"body_type_id",
+				"body_type_name"
+			],
+			"properties": {
+				"body_id": {
+					"type": [
+						"integer",
+						"null"
+					]
+				},
+				"subgroup_id": {
+					"type": "integer"
+				},
+				"region_code": {
+					"type": "string"
+				},
+				"restyling_num": {
+					"type": "integer"
+				},
+				"year_from": {
+					"type": "integer"
+				},
+				"year_to": {
+					"type": [
+						"integer",
+						"null"
+					]
+				},
+				"body_type_id": {
+					"type": [
+						"integer",
+						"null"
+					]
+				},
+				"body_type_name": {
+					"type": "string"
+				}
+			}
+		},
+		"vehicle": {
+			"type": "object",
+			"additionalProperties": false,
+			"required": [
+				"id",
+				"glass_kind",
+				"source_variant_id",
+				"source_vehicle_group_id",
+				"region_code",
+				"restyling_nums",
+				"body_type_id",
+				"body_type_name",
+				"signature",
+				"name",
+				"car_name",
+				"russian_name",
+				"year_from",
+				"year_to"
+			],
+			"properties": {
+				"id": {
+					"type": "integer"
+				},
+				"glass_kind": {
+					"type": "string"
+				},
+				"source_variant_id": {
+					"type": "integer"
+				},
+				"source_vehicle_group_id": {
+					"type": "integer"
+				},
+				"region_code": {
+					"type": "string"
+				},
+				"restyling_nums": {
+					"type": "array",
+					"items": {
+						"type": "integer"
+					}
+				},
+				"body_type_id": {
+					"type": [
+						"integer",
+						"null"
+					]
+				},
+				"body_type_name": {
+					"type": "string"
+				},
+				"signature": {
+					"type": "string"
+				},
+				"name": {
+					"type": "string"
+				},
+				"car_name": {
+					"type": "string"
+				},
+				"russian_name": {
+					"type": "string"
+				},
+				"year_from": {
+					"type": "integer"
+				},
+				"year_to": {
+					"type": [
+						"integer",
+						"null"
+					]
+				}
+			}
+		},
+		"text_block": {
+			"type": "object",
+			"additionalProperties": false,
+			"required": [
+				"id",
+				"code",
+				"output_field",
+				"sort_order",
+				"separator_before",
+				"text"
+			],
+			"properties": {
+				"id": {
+					"type": "integer"
+				},
+				"code": {
+					"type": "string"
+				},
+				"output_field": {
+					"enum": [
+						"title",
+						"description"
+					]
+				},
+				"sort_order": {
+					"type": "integer"
+				},
+				"separator_before": {
+					"type": "string"
+				},
+				"text": {
+					"type": "string"
+				}
+			}
+		},
+		"offer_text": {
+			"type": "object",
+			"additionalProperties": false,
+			"required": [
+				"card_template_id",
+				"card_template_revision",
+				"template_code",
+				"status",
+				"message",
+				"blocks"
+			],
+			"properties": {
+				"card_template_id": {
+					"type": "integer"
+				},
+				"card_template_revision": {
+					"type": "integer"
+				},
+				"template_code": {
+					"type": "string"
+				},
+				"status": {
+					"enum": [
+						"ready",
+						"render_error"
+					]
+				},
+				"message": {
+					"type": "string"
+				},
+				"blocks": {
+					"type": "array",
+					"items": {
+						"$ref": "#/$defs/text_block"
+					}
+				}
+			}
+		},
+		"offer": {
+			"type": "object",
+			"additionalProperties": false,
+			"required": [
+				"binding_id",
+				"product_offer_id",
+				"product_id",
+				"article",
+				"brand_name",
+				"brand_code",
+				"is_active",
+				"offer_is_active",
+				"coverage_status",
+				"coverage",
+				"texts",
+				"diagnostics"
+			],
+			"properties": {
+				"binding_id": {
+					"type": "integer"
+				},
+				"product_offer_id": {
+					"type": [
+						"integer",
+						"null"
+					]
+				},
+				"product_id": {
+					"type": "integer"
+				},
+				"article": {
+					"type": "string"
+				},
+				"brand_name": {
+					"type": "string"
+				},
+				"brand_code": {
+					"type": "string"
+				},
+				"is_active": {
+					"type": "boolean"
+				},
+				"offer_is_active": {
+					"type": [
+						"boolean",
+						"null"
+					]
+				},
+				"coverage_status": {
+					"enum": [
+						"full",
+						"partial"
+					]
+				},
+				"coverage": {
+					"type": "array",
+					"items": {
+						"$ref": "#/$defs/coverage"
+					}
+				},
+				"texts": {
+					"type": "array",
+					"items": {
+						"$ref": "#/$defs/offer_text"
+					}
+				},
+				"diagnostics": {
+					"type": "array",
+					"items": {
+						"$ref": "#/$defs/diagnostic"
+					}
+				}
+			}
+		},
+		"image": {
+			"type": "object",
+			"additionalProperties": false,
+			"required": [
+				"media_asset_id",
+				"image_url",
+				"source_scope",
+				"slot",
+				"binding_id",
+				"generated_at",
+				"needs_review",
+				"review_reasons"
+			],
+			"properties": {
+				"media_asset_id": {
+					"type": "string"
+				},
+				"image_url": {
+					"type": "string"
+				},
+				"source_scope": {
+					"enum": [
+						"bank",
+						"vehicle",
+						"common",
+						"group",
+						"certificate"
+					]
+				},
+				"slot": {
+					"type": "string"
+				},
+				"binding_id": {
+					"type": [
+						"integer",
+						"null"
+					]
+				},
+				"generated_at": {
+					"type": [
+						"string",
+						"null"
+					],
+					"format": "date-time"
+				},
+				"needs_review": {
+					"type": "boolean"
+				},
+				"review_reasons": {
+					"type": "array",
+					"items": {
+						"type": "string"
+					}
+				}
+			}
+		},
+		"section_text": {
+			"type": "object",
+			"additionalProperties": false,
+			"required": [
+				"binding_id",
+				"product_offer_id",
+				"product_id",
+				"card_template_id",
+				"card_template_revision",
+				"block_code",
+				"text"
+			],
+			"properties": {
+				"binding_id": {
+					"type": "integer"
+				},
+				"product_offer_id": {
+					"type": [
+						"integer",
+						"null"
+					]
+				},
+				"product_id": {
+					"type": "integer"
+				},
+				"card_template_id": {
+					"type": "integer"
+				},
+				"card_template_revision": {
+					"type": "integer"
+				},
+				"block_code": {
+					"type": "string"
+				},
+				"text": {
+					"type": "string"
+				}
+			}
+		},
+		"section": {
+			"type": "object",
+			"additionalProperties": false,
+			"required": [
+				"code",
+				"order",
+				"label",
+				"type",
+				"source",
+				"status",
+				"page_number",
+				"layout_row",
+				"layout_column",
+				"layout_columns",
+				"worksheet_cell",
+				"images",
+				"text_variants",
+				"messages"
+			],
+			"properties": {
+				"code": {
+					"type": "string"
+				},
+				"order": {
+					"type": "integer"
+				},
+				"label": {
+					"type": "string"
+				},
+				"type": {
+					"enum": [
+						"image",
+						"text",
+						"title",
+						"action",
+						"legal"
+					]
+				},
+				"source": {
+					"type": "string"
+				},
+				"status": {
+					"enum": [
+						"ready",
+						"missing_source",
+						"pending_rules",
+						"needs_review",
+						"not_applicable",
+						"pending_configuration",
+						"render_error"
+					]
+				},
+				"page_number": {
+					"type": "integer"
+				},
+				"layout_row": {
+					"type": "integer"
+				},
+				"layout_column": {
+					"type": "integer"
+				},
+				"layout_columns": {
+					"type": "integer"
+				},
+				"worksheet_cell": {
+					"type": "string"
+				},
+				"text": {
+					"type": "string",
+					"description": "Shared plain text without product or template provenance, such as the work-schedules catalogue."
+				},
+				"images": {
+					"type": "array",
+					"items": {
+						"$ref": "#/$defs/image"
+					}
+				},
+				"text_variants": {
+					"type": "array",
+					"items": {
+						"$ref": "#/$defs/section_text"
+					}
+				},
+				"messages": {
+					"type": "array",
+					"items": {
+						"type": "string"
+					}
+				}
+			}
+		},
+		"card": {
+			"type": "object",
+			"additionalProperties": false,
+			"required": [
+				"key",
+				"vehicle_group_id",
+				"glass_kind",
+				"glass_caption",
+				"vehicle",
+				"coverage",
+				"offers",
+				"sections",
+				"diagnostics"
+			],
+			"properties": {
+				"key": {
+					"type": "string"
+				},
+				"vehicle_group_id": {
+					"type": "integer"
+				},
+				"glass_kind": {
+					"type": "string"
+				},
+				"glass_caption": {
+					"type": "string"
+				},
+				"title": {
+					"type": "string"
+				},
+				"vehicle": {
+					"$ref": "#/$defs/vehicle"
+				},
+				"coverage": {
+					"type": "array",
+					"items": {
+						"$ref": "#/$defs/coverage"
+					}
+				},
+				"offers": {
+					"type": "array",
+					"items": {
+						"$ref": "#/$defs/offer"
+					}
+				},
+				"sections": {
+					"type": "array",
+					"items": {
+						"$ref": "#/$defs/section"
+					}
+				},
+				"diagnostics": {
+					"type": "array",
+					"items": {
+						"$ref": "#/$defs/diagnostic"
+					}
+				}
+			}
+		}
+	}
+}

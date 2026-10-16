@@ -22,6 +22,7 @@ type productOfferVehicleApplicability struct {
 	Compact    []string
 	Details    []string
 	VariantIDs []int
+	BrandNames []string
 }
 
 func generateProductOfferDraftsForBindingIDs(
@@ -227,6 +228,31 @@ func loadProductOfferGenerationInput(
 	tx ds.Tx,
 	offerID int,
 ) (cardgen.Input, error) {
+	input, err := loadProductOfferGenerationBaseInput(ctx, tx, offerID)
+	if err != nil {
+		return input, err
+	}
+	applicability, err := loadProductOfferVehicleApplicability(ctx, tx, offerID)
+	if err != nil {
+		return input, err
+	}
+	input.VehicleApplicability = applicability.Compact
+	input.VehicleApplicabilityDetails = applicability.Details
+	input.VehicleBrandNames = applicability.BrandNames
+	input.ApplicabilityAnnotations, err = loadProductOfferApplicabilityAnnotations(ctx, tx, applicability.VariantIDs)
+	if err != nil {
+		return input, err
+	}
+	return input, nil
+}
+
+// Site previews reuse product normalization without the older marketplace
+// applicability expansion. Their fitment is supplied by exact Photos targets.
+func loadProductOfferGenerationBaseInput(
+	ctx context.Context,
+	tx ds.Tx,
+	offerID int,
+) (cardgen.Input, error) {
 	var input cardgen.Input
 	var featuresJSON []byte
 	var propertiesJSON []byte
@@ -271,6 +297,7 @@ func loadProductOfferGenerationInput(
 			COALESCE(sun_strip.name, ''),
 			COALESCE(sun_strip.marketplace_name, ''),
 			COALESCE(glass_change.name, ''),
+			COALESCE(product.source_tech_data, ''),
 			product.is_active
 		FROM public.product_offers AS offer
 		JOIN public.product_vehicle_groups AS binding
@@ -330,6 +357,7 @@ func loadProductOfferGenerationInput(
 		&input.SunStripColorName,
 		&input.SunStripMarketplaceName,
 		&input.GlassChangeName,
+		&input.SourceTechData,
 		&input.IsActive,
 	)
 	if err != nil {
@@ -367,20 +395,6 @@ func loadProductOfferGenerationInput(
 	}
 
 	input.Parameters, err = loadProductOfferParameters(ctx, tx, input.ProductID)
-	if err != nil {
-		return input, err
-	}
-	applicability, err := loadProductOfferVehicleApplicability(ctx, tx, offerID)
-	if err != nil {
-		return input, err
-	}
-	input.VehicleApplicability = applicability.Compact
-	input.VehicleApplicabilityDetails = applicability.Details
-	input.ApplicabilityAnnotations, err = loadProductOfferApplicabilityAnnotations(
-		ctx,
-		tx,
-		applicability.VariantIDs,
-	)
 	if err != nil {
 		return input, err
 	}
@@ -614,8 +628,10 @@ func loadProductOfferVehicleApplicability(
 			body.year_from,
 			body.year_to,
 			body.name,
-			body.body_type_code,
-			COALESCE(body_type.name, body_type_item.name)
+			body.vehicle_body_type_id,
+			body_type.name,
+			body_type.title,
+			body_type.description
 		FROM applicable_variants AS variant
 		JOIN public.vehicle_groups AS vehicle_group
 			ON vehicle_group.id = variant.vehicle_group_id
@@ -640,10 +656,7 @@ func loadProductOfferVehicleApplicability(
 				OR body.id IN (SELECT body_id FROM selected_scope_bodies)
 			)
 		LEFT JOIN public.vehicle_body_types AS body_type
-			ON body_type.code = body.body_type_code
-		LEFT JOIN public.catalogue_items AS body_type_item
-			ON body_type_item.group_code = 'body_type'
-			AND body_type_item.item_code = body.body_type_code
+			ON body_type.id = body.vehicle_body_type_id
 		ORDER BY
 			variant.group_order,
 			variant.brand_order,
@@ -694,8 +707,10 @@ func loadProductOfferVehicleApplicability(
 			&row.BodyYearFrom,
 			&row.BodyYearTo,
 			&row.BodyName,
-			&row.BodyTypeCode,
+			&row.BodyTypeID,
 			&row.BodyTypeName,
+			&row.BodyTypeTitle,
+			&row.BodyTypeDescription,
 		); err != nil {
 			return result, fmt.Errorf("scan product offer vehicle applicability: %w", err)
 		}
@@ -708,14 +723,16 @@ func loadProductOfferVehicleApplicability(
 		}
 		if row.BodyID != nil && row.BodyYearFrom != nil {
 			source.Bodies = append(source.Bodies, vehicleGroupBodyAnalogueBody{
-				ID:           *row.BodyID,
-				SeriesCodes:  splitVehicleGroupBodyAnalogueCodes(row.BodySeriesCodes),
-				IndexCodes:   splitVehicleGroupBodyAnalogueCodes(row.BodyIndexCodes),
-				YearFrom:     *row.BodyYearFrom,
-				YearTo:       row.BodyYearTo,
-				Name:         stringValue(row.BodyName),
-				BodyTypeCode: stringValue(row.BodyTypeCode),
-				BodyTypeName: stringValue(row.BodyTypeName),
+				ID:                  *row.BodyID,
+				SeriesCodes:         splitVehicleGroupBodyAnalogueCodes(row.BodySeriesCodes),
+				IndexCodes:          splitVehicleGroupBodyAnalogueCodes(row.BodyIndexCodes),
+				YearFrom:            *row.BodyYearFrom,
+				YearTo:              row.BodyYearTo,
+				Name:                stringValue(row.BodyName),
+				BodyTypeID:          row.BodyTypeID,
+				BodyTypeName:        stringValue(row.BodyTypeName),
+				BodyTypeTitle:       stringValue(row.BodyTypeTitle),
+				BodyTypeDescription: stringValue(row.BodyTypeDescription),
 			})
 		}
 	}
@@ -748,7 +765,9 @@ func buildProductOfferVehicleApplicability(
 		}
 		seenVariants[source.ID] = struct{}{}
 		result.VariantIDs = append(result.VariantIDs, source.ID)
+		result.BrandNames = append(result.BrandNames, source.BrandName)
 	}
+	result.BrandNames = uniqueTrimmedStrings(result.BrandNames)
 	return result
 }
 

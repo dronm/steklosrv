@@ -22,6 +22,7 @@ type VehicleGroupGlassProductList struct {
 	ProductBrandID               int                  `json:"product_brand_id"`
 	ProductBrand                 Ref                  `json:"product_brand"`
 	ProductClassDescr            string               `json:"product_class_descr"`
+	OriginalBrand                *string              `json:"original_brand"`
 	SupplierID                   int                  `json:"supplier_id"`
 	Supplier                     Ref                  `json:"supplier"`
 	Description                  *string              `json:"description"`

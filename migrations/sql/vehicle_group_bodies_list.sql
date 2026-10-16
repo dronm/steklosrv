@@ -6,17 +6,8 @@ SELECT
 	t.vehicle_group_variant_id,
 	public.vehicle_group_variants_ref(v) AS vehicle_group_variant,
 	public.vehicle_groups_ref(gr) AS vehicle_group,
-	t.body_type_code,
-	CASE
-		WHEN bt.item_code IS NULL THEN NULL
-		ELSE json_build_object(
-			'keys', json_build_object(
-				'group_code', bt.group_code,
-				'item_code', bt.item_code
-			),
-			'descr', bt.item_code
-		)
-	END AS body_type,
+	t.vehicle_body_type_id,
+	CASE WHEN bt.id IS NULL THEN NULL ELSE public.vehicle_body_types_ref(bt) END AS body_type,
 	t.series_codes,
 	t.index_codes,
 	t.year_from,
@@ -31,9 +22,8 @@ JOIN public.vehicle_group_variants AS v
 	ON v.id = t.vehicle_group_variant_id
 JOIN public.vehicle_groups AS gr
 	ON gr.id = v.vehicle_group_id
-LEFT JOIN public.catalogue_items AS bt
-	ON bt.group_code = 'body_type'
-	AND bt.item_code = t.body_type_code
+LEFT JOIN public.vehicle_body_types AS bt
+	ON bt.id = t.vehicle_body_type_id
 ORDER BY
 	gr.article_num,
 	v.year_from,

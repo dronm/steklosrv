@@ -5,5 +5,6 @@ func RegisterCatalogueServices() {
 	RegisterMarketPlaceTemplateService()
 	RegisterCatalogueGroupService()
 	RegisterCatalogueItemService()
+	RegisterWorkScheduleService()
 	RegisterTextBlockService()
 }

@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/dronm/steklomarket/internal/models"
 	"github.com/dronm/steklomarket/internal/services"
@@ -17,7 +18,16 @@ import (
 func vehicleGroupVehiclePhotoRoutes(api *webapp.Group) {
 	api.GET("/vehicle-groups/{vehicleGroupID}/photos/vehicles",
 		webapp.WithName("vehicleGroupPhoto.vehicles"), webapp.WithPermission("vehicleGroup.detail"),
-		webapp.WithService("VehicleGroupPhoto", "VehiclePhotos"), webapp.WithBinder(webapp.PathValueBinder[int]("vehicleGroupID")))
+		webapp.WithService("VehicleGroupPhoto", "VehiclePhotos"), webapp.WithBinder(vehiclePhotoScopeBinder(false)))
+	api.POST("/vehicle-groups/{vehicleGroupID}/photos/vehicles/settings",
+		webapp.WithName("vehicleGroupPhoto.vehicleSettings"), webapp.WithPermission("vehicleGroup.update"),
+		webapp.WithService("VehicleGroupPhoto", "VehicleSettings"), webapp.WithBinder(vehiclePhotoScopeBinder(true)))
+	api.POST("/vehicle-groups/{vehicleGroupID}/photos/vehicles/recalculate",
+		webapp.WithName("vehicleGroupPhoto.vehicleRecalculate"), webapp.WithPermission("vehicleGroup.update"),
+		webapp.WithService("VehicleGroupPhoto", "VehicleRecalculate"), webapp.WithBinder(vehiclePhotoScopeBinder(true)))
+	api.POST("/vehicle-groups/{vehicleGroupID}/photos/vehicles/{vehicleID}/{slot}/reuse",
+		webapp.WithName("vehicleGroupPhoto.vehicleReuse"), webapp.WithPermission("vehicleGroup.update"),
+		webapp.WithService("VehicleGroupPhoto", "VehicleReuse"), webapp.WithBinder(vehiclePhotoReuseBinder()))
 	api.POST("/vehicle-groups/{vehicleGroupID}/photos/vehicles/{vehicleID}/{slot}/process",
 		webapp.WithName("vehicleGroupPhoto.vehicleProcess"), webapp.WithPermission("vehicleGroup.update"),
 		webapp.WithTimeout(400*time.Second), webapp.WithService("VehicleGroupPhoto", "VehicleProcess"), webapp.WithBinder(vehicleGroupVehiclePhotoBinder(true)))
@@ -38,9 +48,91 @@ func vehicleGroupVehiclePhotoBinder(process bool) webapp.Binder {
 		}
 		input := services.VehicleGroupEditablePhotoInput{GroupID: groupID, VehicleID: vehicleID, Slot: r.PathValue("slot")}
 		if !process {
+			input.GlassKind, err = glassKindFromRequest(r)
+			if err != nil {
+				return nil, err
+			}
 			return input, nil
 		}
 		return editablePhotoMultipart(r, input, true)
+	}
+}
+
+func vehiclePhotoScopeBinder(write bool) webapp.Binder {
+	return func(r *http.Request) (any, error) {
+		groupID, err := vehicleGroupIDFromRequest(r)
+		if err != nil {
+			return nil, err
+		}
+		kind := r.URL.Query().Get("glass_kind")
+		if write {
+			var body struct {
+				GlassKind string `json:"glass_kind"`
+			}
+			if err := strictPhotoJSON(r.Body, &body); err != nil {
+				return nil, webapp.BadRequest("invalid photo glass-kind settings", nil)
+			}
+			if kind != "" && kind != body.GlassKind {
+				return nil, webapp.BadRequest("conflicting glass_kind values", nil)
+			}
+			kind = body.GlassKind
+		}
+		if write || kind != "" {
+			if err := services.ValidatePhotoGlassKind(kind); err != nil {
+				return nil, err
+			}
+		}
+		return services.VehicleGroupPhotoScopeInput{GroupID: groupID, GlassKind: kind}, nil
+	}
+}
+
+func glassKindFromRequest(r *http.Request) (string, error) {
+	kind := r.URL.Query().Get("glass_kind")
+	formKind := r.PostForm.Get("glass_kind")
+	if r.MultipartForm != nil {
+		if values := r.MultipartForm.Value["glass_kind"]; len(values) > 0 {
+			formKind = values[0]
+		}
+	}
+	if formKind != "" {
+		if kind != "" && kind != formKind {
+			return "", webapp.BadRequest("conflicting glass_kind values", nil)
+		}
+		kind = formKind
+	}
+	if err := services.ValidatePhotoGlassKind(kind); err != nil {
+		return "", err
+	}
+	return kind, nil
+}
+
+func vehiclePhotoReuseBinder() webapp.Binder {
+	return func(r *http.Request) (any, error) {
+		groupID, err := vehicleGroupIDFromRequest(r)
+		if err != nil {
+			return nil, err
+		}
+		vehicleID, err := strconv.Atoi(r.PathValue("vehicleID"))
+		if err != nil || vehicleID <= 0 {
+			return nil, webapp.BadRequest("vehicle id must be positive", nil)
+		}
+		var body struct {
+			GlassKind       string `json:"glass_kind"`
+			SourceVehicleID int    `json:"source_vehicle_id"`
+		}
+		if err := strictPhotoJSON(r.Body, &body); err != nil {
+			return nil, webapp.BadRequest("invalid archived photo selection", nil)
+		}
+		if err := services.ValidatePhotoGlassKind(body.GlassKind); err != nil {
+			return nil, err
+		}
+		if body.SourceVehicleID <= 0 {
+			return nil, webapp.BadRequest("source_vehicle_id must be positive", nil)
+		}
+		if kind := r.URL.Query().Get("glass_kind"); kind != "" && kind != body.GlassKind {
+			return nil, webapp.BadRequest("conflicting glass_kind values", nil)
+		}
+		return services.VehicleGroupPhotoReuseInput{GroupID: groupID, GlassKind: body.GlassKind, VehicleID: vehicleID, SourceVehicleID: body.SourceVehicleID, Slot: r.PathValue("slot")}, nil
 	}
 }
 
@@ -54,12 +146,31 @@ func editablePhotoMultipart(r *http.Request, input services.VehicleGroupEditable
 	if r.MultipartForm != nil {
 		defer r.MultipartForm.RemoveAll()
 	}
+	input.GlassKind, err = glassKindFromRequest(r)
+	if err != nil {
+		return nil, err
+	}
+	input.VehicleSignature = strings.TrimSpace(r.FormValue("vehicle_signature"))
+	if input.VehicleSignature != "" {
+		decoded, err := hex.DecodeString(input.VehicleSignature)
+		if err != nil || len(decoded) != 32 {
+			return nil, webapp.BadRequest("invalid vehicle signature", nil)
+		}
+		input.VehicleSignature = strings.ToLower(input.VehicleSignature)
+	}
 	input.OptionSignature, err = photoOptionSignatureFromRequest(r)
 	if err != nil {
 		return nil, err
 	}
 	if requireTexts {
-		if err := json.Unmarshal([]byte(r.FormValue("texts")), &input.Texts); err != nil || len(input.Texts) != 5 {
+		if err := json.Unmarshal([]byte(r.FormValue("texts")), &input.Texts); err != nil {
+			return nil, webapp.BadRequest("invalid photo text fields", nil)
+		}
+		if input.Slot == "catalog" {
+			if len(input.Texts) != 3 && len(input.Texts) != 5 {
+				return nil, webapp.BadRequest("catalog photo requires three text fields or five legacy fields", nil)
+			}
+		} else if len(input.Texts) != 5 {
 			return nil, webapp.BadRequest("five photo text fields are required", nil)
 		}
 	} else {
@@ -81,9 +192,22 @@ func editablePhotoMultipart(r *http.Request, input services.VehicleGroupEditable
 			return nil, webapp.BadRequest("AGC source id must be positive", nil)
 		}
 	}
-	if raw := r.FormValue("labels"); raw != "" {
-		if err := json.Unmarshal([]byte(raw), &input.Labels); err != nil || len(input.Labels) > 6 {
-			return nil, webapp.BadRequest("invalid equipment labels", nil)
+	if values, provided := r.MultipartForm.Value["labels"]; provided {
+		if len(values) != 1 {
+			return nil, webapp.BadRequest("invalid photo labels", nil)
+		}
+		var labels []json.RawMessage
+		if err := json.Unmarshal([]byte(values[0]), &labels); err != nil || labels == nil || len(labels) > 40 {
+			return nil, webapp.BadRequest("invalid photo labels", nil)
+		}
+		input.Labels = make([]string, len(labels))
+		for index, raw := range labels {
+			if strings.TrimSpace(string(raw)) == "null" {
+				return nil, webapp.BadRequest("photo labels must be strings", nil)
+			}
+			if err := json.Unmarshal(raw, &input.Labels[index]); err != nil || utf8.RuneCountInString(input.Labels[index]) > 4000 {
+				return nil, webapp.BadRequest("invalid photo label", nil)
+			}
 		}
 	}
 	if raw := r.FormValue("brand_selection"); raw != "" {

@@ -41,9 +41,52 @@ are preserved, the glass is contained in its subject area, and text wraps and
 scales within its configured boxes. `--keep-background` skips this extraction.
 ImageMagick 6 alpha checks do not depend on the version-sensitive `mean.a`.
 
-## Car photograph inside a frame
+## Catalog photograph with vehicle text
 
-Catalog and customer photos use the same frame transformation:
+The `catalog` mode prints three editable fields in their supplied order:
+vehicle make/model/generation, short production years, and Russian name.
+It retains the complete photograph and adds a readable text panel. A logo
+template is optional; its artwork is applied before the panel so it cannot
+hide these fields.
+
+```sh
+python3 scripts/vehicle_group_photos/render.py \
+	--mode catalog \
+	--source /path/to/car.jpg \
+	--texts /path/to/catalog-texts.json \
+	--output /path/to/ready.webp
+```
+
+`catalog-texts.json` contains exactly three strings:
+
+```json
+["Toyota Camry XV70", "2017-24", "(Тойота Камри)"]
+```
+
+Add `--template /path/to/logo.png` to apply the logo. With no template, the
+complete source is resized proportionally to a bounded canvas. Letter case
+and Cyrillic characters are retained. Each field wraps and scales to fit its
+own row; empty fields keep their row.
+
+## Editable option and equipment captions
+
+The `options` mode accepts a JSON array of editable caption lines through
+`--texts`. It uses the same photo and text-panel pipeline, with an optional
+`--template` logo. Blank lines are omitted and remaining rows shift upward.
+An empty array saves the complete photo without a caption panel.
+
+```json
+["ОКНА В ШЁЛКЕ ПОД ОПЦИИ", "ДАТЧИК ДОЖДЯ", "КАМЕРА"]
+```
+
+`equipment` accepts one to four `--source` arguments. With no labels, its
+existing 1200 × 1200 collage remains unchanged. Editable labels are added
+after the complete equipment composition and optional logo. Individual
+equipment photos use one source and their own caption.
+
+## Customer photograph inside a frame
+
+Customer and logo-only sections use the frame transformation:
 
 ```sh
 python3 scripts/vehicle_group_photos/render.py \
@@ -89,8 +132,10 @@ Pass `--layout /path/to/layout.json` to override the mode's default layout or
 relative to that layout file, so a copied custom layout needs access to its
 fonts.
 
-Each input is limited to 32 MiB and 64 megapixels; output to 24 MiB. Main texts
-are limited to 2000 characters per field and 5000 total. Rendering has a
+Each input is limited to 32 MiB and 64 megapixels; output to 24 MiB. Main and
+catalog fields are limited to 4000 characters each. Option/equipment captions
+accept up to forty lines of 4000 characters each. Text that cannot fit its
+photo area returns `TEXT_OVERFLOW` and keeps the previous output. Rendering has a
 120-second overall deadline and a 20-second deadline per ImageMagick operation.
 Success prints the absolute output path. Validation/rendering failure returns
 a nonzero status and `STEKLO_RENDER_ERROR ` followed by JSON with a stable
@@ -98,3 +143,14 @@ a nonzero status and `STEKLO_RENDER_ERROR ` followed by JSON with a stable
 codes to Russian UI messages without exposing diagnostic paths. Failed
 rendering leaves an existing destination unchanged and removes intermediate
 files.
+
+Run the native composition checks with:
+
+```sh
+PYTHONDONTWRITEBYTECODE=1 python3 scripts/vehicle_group_photos/test_render.py
+```
+
+The checks render actual WebP images and verify decoded text/logo pixels,
+including Cyrillic captions and catalog text with the logo disabled. Set
+`STEKLO_RENDER_BASELINE` to a previous renderer directory to additionally
+compare the existing main/frame output pixel for pixel.

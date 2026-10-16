@@ -251,6 +251,9 @@ func (s *MediaAssetService) ReplaceFile(ctx context.Context, input MediaAssetRep
 		if err := protectAGCCarouselAssetReplacement(ctx, tx, input.ID); err != nil {
 			return err
 		}
+		if err := protectSavedSiteCardAssetReplacement(ctx, tx, input.ID); err != nil {
+			return err
+		}
 		metadata := make(map[string]any)
 		if err := json.Unmarshal(metadataJSON, &metadata); err != nil {
 			return fmt.Errorf("read locked media asset metadata: %w", err)
@@ -323,6 +326,29 @@ func protectAGCCarouselAssetReplacement(ctx context.Context, q ds.Querier, asset
 	}
 	if protected {
 		return webapp.Conflict("original and cleaned AGC photos cannot be replaced; import a new source or process the original again", map[string]any{"id": assetID})
+	}
+	return nil
+}
+
+func savedSiteCardAssetInUse(ctx context.Context, q ds.Querier, assetID string) (bool, error) {
+	var used bool
+	if err := q.QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM public.site_card_assets WHERE media_asset_id = $1
+		)
+	`, assetID).Scan(&used); err != nil {
+		return false, fmt.Errorf("check saved site card image references: %w", err)
+	}
+	return used, nil
+}
+
+func protectSavedSiteCardAssetReplacement(ctx context.Context, q ds.Querier, assetID string) error {
+	used, err := savedSiteCardAssetInUse(ctx, q, assetID)
+	if err != nil {
+		return err
+	}
+	if used {
+		return webapp.Conflict("images used by saved site cards cannot be replaced; upload or process a new image", map[string]any{"id": assetID})
 	}
 	return nil
 }
@@ -403,20 +429,36 @@ func (s *MediaAssetService) Delete(ctx context.Context, id string) (wmodels.Rows
 		return wmodels.RowsAffectedResponse{}, webapp.BadRequest("media asset id is required", nil)
 	}
 
-	record, err := s.fetchRecord(ctx, id)
-	if err != nil {
-		return wmodels.RowsAffectedResponse{}, err
-	}
-
 	poolConn, connID, err := s.DB.GetPrimary(ctx)
 	if err != nil {
 		return wmodels.RowsAffectedResponse{}, fmt.Errorf("GetPrimary(): %w", err)
 	}
 	defer s.DB.Release(poolConn, connID)
-	conn := poolConn.Conn()
+	tx, err := poolConn.Conn().Begin(ctx)
+	if err != nil {
+		return wmodels.RowsAffectedResponse{}, fmt.Errorf("begin media asset deletion: %w", err)
+	}
+	defer tx.Rollback(ctx)
+	// Keep the exact files being removed stable until their metadata is deleted.
+	// Card saves lock this row before attaching their image references.
+	var storedPath string
+	var previewPath *string
+	if err := tx.QueryRow(ctx, `
+		SELECT stored_path, preview_path FROM public.media_assets WHERE id = $1 FOR UPDATE
+	`, id).Scan(&storedPath, &previewPath); err != nil {
+		if errors.Is(err, ds.ErrNoRows) {
+			return wmodels.RowsAffectedResponse{}, webapp.NotFound("media asset not found", map[string]any{"id": id})
+		}
+		return wmodels.RowsAffectedResponse{}, fmt.Errorf("lock media asset for deletion: %w", err)
+	}
+	if used, err := savedSiteCardAssetInUse(ctx, tx, id); err != nil {
+		return wmodels.RowsAffectedResponse{}, err
+	} else if used {
+		return wmodels.RowsAffectedResponse{}, webapp.Conflict("images used by saved site cards cannot be deleted", map[string]any{"id": id})
+	}
 
 	var used bool
-	if err := conn.QueryRow(ctx, `
+	if err := tx.QueryRow(ctx, `
 		SELECT EXISTS (
 			SELECT 1
 			FROM public.media_set_items
@@ -430,7 +472,7 @@ func (s *MediaAssetService) Delete(ctx context.Context, id string) (wmodels.Rows
 			map[string]any{"id": id},
 		)
 	}
-	if err := conn.QueryRow(ctx, `
+	if err := tx.QueryRow(ctx, `
 		SELECT EXISTS (
 			SELECT 1
 			FROM public.media_bank_entries
@@ -444,7 +486,7 @@ func (s *MediaAssetService) Delete(ctx context.Context, id string) (wmodels.Rows
 			map[string]any{"id": id},
 		)
 	}
-	if err := conn.QueryRow(ctx, `
+	if err := tx.QueryRow(ctx, `
 		SELECT EXISTS (
 			SELECT 1 FROM public.vehicle_group_photo_slots WHERE media_asset_id = $1
 			UNION ALL
@@ -466,15 +508,18 @@ func (s *MediaAssetService) Delete(ctx context.Context, id string) (wmodels.Rows
 		)
 	}
 
-	cmdTag, err := conn.Exec(ctx, `DELETE FROM public.media_assets WHERE id = $1`, id)
+	cmdTag, err := tx.Exec(ctx, `DELETE FROM public.media_assets WHERE id = $1`, id)
 	if err != nil {
 		return wmodels.RowsAffectedResponse{}, fmt.Errorf("delete media asset %s: %w", id, err)
 	}
 	if cmdTag.RowsAffected() == 0 {
 		return wmodels.RowsAffectedResponse{}, webapp.NotFound("media asset not found", map[string]any{"id": id})
 	}
+	if err := tx.Commit(ctx); err != nil {
+		return wmodels.RowsAffectedResponse{}, fmt.Errorf("commit media asset deletion: %w", err)
+	}
 
-	s.removeStoredFiles(record.StoredPath, mediaAssetStringValue(record.PreviewPath))
+	s.removeStoredFiles(storedPath, mediaAssetStringValue(previewPath))
 	return wmodels.RowsAffectedResponse{RowsAffected: cmdTag.RowsAffected()}, nil
 }
 

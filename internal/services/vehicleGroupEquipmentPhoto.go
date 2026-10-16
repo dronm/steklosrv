@@ -47,8 +47,8 @@ func equipmentLabels(features map[string]bool) []string {
 
 // Kept for callers that need the legacy equipment/default projection. Both values
 // come from the same canonical context consumed by the Photo tab.
-func loadCommonPhotoOptions(ctx context.Context, conn ds.Conn, groupID int) ([]string, *models.VehicleGroupBrandPhotoSelection, error) {
-	optionContext, err := loadPhotoOptionContext(ctx, conn, groupID)
+func loadCommonPhotoOptions(ctx context.Context, conn ds.Conn, groupID int, glassKind string) ([]string, *models.VehicleGroupBrandPhotoSelection, error) {
+	optionContext, err := loadPhotoOptionContext(ctx, conn, groupID, glassKind)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -73,6 +73,11 @@ func validatePhotoOptionContext(input *VehicleGroupEditablePhotoInput, optionCon
 
 func savePhotoOptionDependency(input *VehicleGroupEditablePhotoInput, optionContext *models.VehicleGroupPhotoOptionContext) error {
 	dependency := newPhotoOptionDependency(input.Slot, input.Labels, input.BrandSelection, optionContext)
+	if equipmentPhotoSlot(input.Slot) {
+		// Editable captions are presentation text, not catalogue option identities.
+		// Preserve the option snapshot independently from the edited wording.
+		dependency = newPhotoOptionDependency("options_inside", nil, nil, optionContext)
+	}
 	if dependency == nil {
 		return nil
 	}
@@ -84,6 +89,9 @@ func savePhotoOptionDependency(input *VehicleGroupEditablePhotoInput, optionCont
 	}
 	if settings == nil {
 		settings = make(map[string]json.RawMessage)
+	}
+	if equipmentPhotoSlot(input.Slot) {
+		settings["editable_captions"] = json.RawMessage("true")
 	}
 	encoded, err := json.Marshal(dependency)
 	if err != nil {
@@ -100,7 +108,7 @@ func (s *VehicleGroupPhotoService) prepareMainPhotoOptions(ctx context.Context, 
 		return err
 	}
 	defer s.DB.Release(pool, id)
-	optionContext, err := loadPhotoOptionContext(ctx, pool.Conn(), input.GroupID)
+	optionContext, err := loadPhotoOptionContext(ctx, pool.Conn(), input.GroupID, input.GlassKind)
 	if err != nil {
 		return err
 	}
@@ -155,7 +163,7 @@ func recheckPhotoOptions(ctx context.Context, tx ds.Tx, input VehicleGroupEditab
 			return err
 		}
 	}
-	optionContext, err := loadPhotoOptionContext(ctx, tx, input.GroupID)
+	optionContext, err := loadPhotoOptionContext(ctx, tx, input.GroupID, input.GlassKind)
 	if err != nil {
 		return err
 	}
@@ -187,12 +195,11 @@ func (s *VehicleGroupPhotoService) prepareExtendedCommonPhoto(ctx context.Contex
 		return err
 	}
 	isCollage := strings.HasPrefix(input.Slot, "equipment_collage_")
-	isEquipment := strings.HasPrefix(input.Slot, "equipment_") && !isCollage
 	if !isCollage && len(input.Components) > 0 {
 		return webapp.BadRequest("components are available only for collages", nil)
 	}
-	if !isEquipment && len(input.Labels) > 0 {
-		return webapp.BadRequest("labels are available only for equipment photos", nil)
+	if !editablePhotoCaptions(input.Slot) && len(input.Labels) > 0 {
+		return webapp.BadRequest("labels are available only for option and equipment photos", nil)
 	}
 	if input.Slot != "brand_properties" && input.BrandPhotoID != 0 {
 		return webapp.BadRequest("brand source is available only for brand photos", nil)
@@ -206,29 +213,14 @@ func (s *VehicleGroupPhotoService) prepareExtendedCommonPhoto(ctx context.Contex
 	}
 	defer s.DB.Release(pool, id)
 	conn := pool.Conn()
-	optionContext, err := loadPhotoOptionContext(ctx, conn, input.GroupID)
+	optionContext, err := loadPhotoOptionContext(ctx, conn, input.GroupID, input.GlassKind)
 	if err != nil {
 		return err
 	}
 	if err := validatePhotoOptionContext(input, optionContext); err != nil {
 		return err
 	}
-	if isEquipment {
-		allowed := optionContext.EquipmentLabels
-		seen := map[string]bool{}
-		for _, label := range input.Labels {
-			valid := false
-			for _, option := range allowed {
-				if label == option {
-					valid = true
-					break
-				}
-			}
-			if !valid || seen[label] {
-				return webapp.BadRequest("Выбранная опция отсутствует у товаров группы.", nil)
-			}
-			seen[label] = true
-		}
+	if editablePhotoCaptions(input.Slot) {
 		input.Settings, _ = json.Marshal(map[string]any{"labels": input.Labels})
 	}
 	if isCollage {

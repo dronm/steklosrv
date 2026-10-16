@@ -172,7 +172,13 @@ For each parser-owned field included in the request, the service:
 5. reapplies all overrides;
 6. upserts the complete effective product.
 
-User-owned fields such as `processing_comment` do not create overrides.
+User-owned fields such as `processing_comment` and `original_brand` do not create
+overrides. `original_brand` is nullable unrestricted text, independent of
+`original_product_brand_id`: labels such as `AGC Automotive`, a vehicle-brand short
+name, and other manually supplied text are valid. `PATCH /api/products/{id}` saves
+this field when present, clears it for JSON `null`, and preserves it when omitted.
+Parser upserts and Eurocode recalculation leave it unchanged. Product detail/list
+and the VehicleGroup Glasses list expose the stored value as `original_brand`.
 
 ## 7. Feature overrides
 

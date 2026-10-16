@@ -10,17 +10,8 @@ SELECT
 	public.vehicle_group_variants_ref(source_variant) AS source_vehicle_group_variant,
 	source_variant.article_num AS source_article_num,
 	e.is_from_twin AS is_reference,
-	e.body_type_code,
-	CASE
-		WHEN body_type.item_code IS NULL THEN NULL
-		ELSE json_build_object(
-			'keys', json_build_object(
-				'group_code', body_type.group_code,
-				'item_code', body_type.item_code
-			),
-			'descr', body_type.item_code
-		)
-	END AS body_type,
+	e.vehicle_body_type_id,
+	CASE WHEN body_type.id IS NULL THEN NULL ELSE public.vehicle_body_types_ref(body_type) END AS body_type,
 	e.series_codes,
 	e.index_codes,
 	e.year_from,
@@ -39,9 +30,8 @@ JOIN public.vehicle_groups AS target_group
 	ON target_group.id = target_variant.vehicle_group_id
 JOIN public.vehicle_group_variants AS source_variant
 	ON source_variant.id = e.source_variant_id
-LEFT JOIN public.catalogue_items AS body_type
-	ON body_type.group_code = 'body_type'
-	AND body_type.item_code = e.body_type_code
+LEFT JOIN public.vehicle_body_types AS body_type
+	ON body_type.id = e.vehicle_body_type_id
 ORDER BY
 	target_group.article_num,
 	target_variant.year_from,

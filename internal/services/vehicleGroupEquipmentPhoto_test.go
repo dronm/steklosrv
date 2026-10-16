@@ -80,18 +80,18 @@ func TestEquipmentLabelsRequirePresentFeatures(t *testing.T) {
 }
 
 func TestEquipmentSlotsAndSourceScope(t *testing.T) {
-	for _, slot := range []string{"equipment_1", "equipment_8", "equipment_collage_1", "equipment_collage_2", "brand_properties"} {
-		input := VehicleGroupEditablePhotoInput{GroupID: 7, Slot: slot, Texts: []string{"", "", "", "", ""}}
+	for _, slot := range []string{"equipment_1", "equipment_8", "equipment_9", "equipment_10", "equipment_collage_1", "equipment_collage_2", "brand_properties"} {
+		input := VehicleGroupEditablePhotoInput{GroupID: 7, GlassKind: "windshield", Slot: slot, Texts: []string{"", "", "", "", ""}}
 		if err := validateEditablePhotoProcessInput(input); err != nil {
 			t.Fatal(err)
 		}
 		input.SourceItemID = 42
-		wantAGC := slot == "equipment_1" || slot == "equipment_8"
+		wantAGC := equipmentPhotoSlot(slot)
 		if err := validateEditablePhotoProcessInput(input); (err == nil) != wantAGC {
 			t.Fatalf("slot %s source validation: %v", slot, err)
 		}
 	}
-	for _, slot := range []string{"equipment_0", "equipment_9", "equipment_collage_3"} {
+	for _, slot := range []string{"equipment_0", "equipment_11", "equipment_collage_3"} {
 		if _, valid := commonPhotoMeaning(slot); valid {
 			t.Fatalf("unexpected slot %s", slot)
 		}

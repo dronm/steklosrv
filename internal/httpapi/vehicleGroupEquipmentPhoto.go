@@ -19,6 +19,10 @@ func equipmentCollageMultipart(r *http.Request, input services.VehicleGroupEdita
 		defer r.MultipartForm.RemoveAll()
 	}
 	var err error
+	input.GlassKind, err = glassKindFromRequest(r)
+	if err != nil {
+		return nil, err
+	}
 	input.OptionSignature, err = photoOptionSignatureFromRequest(r)
 	if err != nil {
 		return nil, err

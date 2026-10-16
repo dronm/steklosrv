@@ -321,6 +321,9 @@ func applyProductUpdateWithOverrides(
 	}
 
 	// These fields are not parser-owned and remain ordinary product edits.
+	if input.IsPresent("original_brand") {
+		add("original_brand", model.OriginalBrand)
+	}
 	if input.IsPresent("processing_comment") {
 		add("processing_comment", model.ProcessingComment)
 	}

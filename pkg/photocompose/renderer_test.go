@@ -129,6 +129,42 @@ func TestRendererPassesArgumentsWithoutShellAndCleansFiles(t *testing.T) {
 	noRenderTemps(t, dir)
 }
 
+func TestCatalogAndOptionsRenderWithoutLogoTemplate(t *testing.T) {
+	for _, mode := range []string{"catalog", "options"} {
+		t.Run(mode, func(t *testing.T) {
+			renderer, request, dir := rendererFixture(t)
+			fixture := filepath.Join(dir, "result.webp")
+			if err := os.WriteFile(fixture, testWebP(1200, 900), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			program := `import argparse,json,pathlib
+p=argparse.ArgumentParser()
+for name in ('mode','source','template','output','texts','layout','magick'): p.add_argument('--'+name)
+a=p.parse_args()
+assert a.template is None, 'logo-free composition must not require a template'
+with open(a.texts, encoding='utf-8') as f: values=json.load(f)
+if a.mode=='catalog': assert values==['Toyota Camry XV70','2017-24','(Тойота Камри)']
+else: assert values==['ОКНА В ШЁЛКЕ ПОД ОПЦИИ','@камера %[literal]']
+pathlib.Path(a.output).write_bytes(pathlib.Path(__file__).parents[1].joinpath('result.webp').read_bytes())
+`
+			if err := os.WriteFile(filepath.Join(renderer.config.ScriptsDir, "render.py"), []byte(program), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			request.Mode, request.TemplatePath = mode, ""
+			request.Texts = []string{"Toyota Camry XV70", "2017-24", "(Тойота Камри)"}
+			request.Labels = []string{"ОКНА В ШЁЛКЕ ПОД ОПЦИИ", "@камера %[literal]"}
+			result, err := renderer.Render(context.Background(), request)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if result.Width != 1200 || result.Height != 900 {
+				t.Fatalf("unexpected caption composition dimensions: %+v", result)
+			}
+			noRenderTemps(t, dir)
+		})
+	}
+}
+
 func TestRendererFailuresLeaveNoOutput(t *testing.T) {
 	for _, mode := range []string{"failure", "invalid", "wrong_dimensions"} {
 		t.Run(mode, func(t *testing.T) {

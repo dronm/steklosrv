@@ -1,0 +1,392 @@
+{
+	"$schema": "https://json-schema.org/draft/2020-12/schema",
+	"$id": "urn:steklo:site-card-public:v1",
+	"title": "Steklo public site card contract v1",
+	"$ref": "#/$defs/detail",
+	"$defs": {
+		"vehicle": {
+			"type": "object",
+			"additionalProperties": false,
+			"required": [
+				"name",
+				"car_name",
+				"russian_name",
+				"year_from",
+				"year_to",
+				"region_code",
+				"restyling_nums",
+				"body_type_name"
+			],
+			"properties": {
+				"name": {
+					"type": "string"
+				},
+				"car_name": {
+					"type": "string"
+				},
+				"russian_name": {
+					"type": "string"
+				},
+				"year_from": {
+					"type": "integer"
+				},
+				"year_to": {
+					"type": [
+						"integer",
+						"null"
+					]
+				},
+				"region_code": {
+					"type": "string"
+				},
+				"restyling_nums": {
+					"type": "array",
+					"items": {
+						"type": "integer",
+						"minimum": 0
+					}
+				},
+				"body_type_name": {
+					"type": "string"
+				}
+			}
+		},
+		"coverage": {
+			"type": "object",
+			"additionalProperties": false,
+			"required": [
+				"region_code",
+				"restyling_num",
+				"year_from",
+				"year_to",
+				"body_type_name"
+			],
+			"properties": {
+				"region_code": {
+					"type": "string"
+				},
+				"restyling_num": {
+					"type": "integer",
+					"minimum": 0
+				},
+				"year_from": {
+					"type": "integer"
+				},
+				"year_to": {
+					"type": [
+						"integer",
+						"null"
+					]
+				},
+				"body_type_name": {
+					"type": "string"
+				}
+			}
+		},
+		"offer": {
+			"type": "object",
+			"additionalProperties": false,
+			"required": [
+				"key",
+				"article",
+				"brand_name",
+				"brand_code",
+				"coverage_status",
+				"coverage"
+			],
+			"properties": {
+				"key": {
+					"type": "string",
+					"pattern": "^offer-[1-9][0-9]*$"
+				},
+				"article": {
+					"type": "string"
+				},
+				"brand_name": {
+					"type": "string"
+				},
+				"brand_code": {
+					"type": "string"
+				},
+				"coverage_status": {
+					"enum": [
+						"full",
+						"partial"
+					]
+				},
+				"coverage": {
+					"type": "array",
+					"items": {
+						"$ref": "#/$defs/coverage"
+					}
+				}
+			}
+		},
+		"image": {
+			"type": "object",
+			"additionalProperties": false,
+			"required": [
+				"image_url"
+			],
+			"properties": {
+				"image_url": {
+					"type": "string",
+					"minLength": 1
+				},
+				"offer_key": {
+					"type": "string",
+					"pattern": "^offer-[1-9][0-9]*$"
+				}
+			}
+		},
+		"textVariant": {
+			"type": "object",
+			"additionalProperties": false,
+			"required": [
+				"offer_key",
+				"text"
+			],
+			"properties": {
+				"offer_key": {
+					"type": "string",
+					"pattern": "^offer-[1-9][0-9]*$"
+				},
+				"text": {
+					"type": "string",
+					"minLength": 1
+				}
+			}
+		},
+		"section": {
+			"type": "object",
+			"additionalProperties": false,
+			"required": [
+				"code",
+				"order",
+				"label",
+				"type",
+				"page_number",
+				"layout_row",
+				"layout_column",
+				"layout_columns",
+				"images",
+				"text_variants"
+			],
+			"properties": {
+				"code": {
+					"type": "string",
+					"minLength": 1
+				},
+				"order": {
+					"type": "integer",
+					"minimum": 1
+				},
+				"label": {
+					"type": "string"
+				},
+				"type": {
+					"enum": [
+						"image",
+						"text",
+						"title",
+						"action",
+						"legal"
+					]
+				},
+				"page_number": {
+					"type": "integer",
+					"minimum": 1
+				},
+				"layout_row": {
+					"type": "integer",
+					"minimum": 1
+				},
+				"layout_column": {
+					"type": "integer",
+					"minimum": 1
+				},
+				"layout_columns": {
+					"type": "integer",
+					"minimum": 1
+				},
+				"text": {
+					"type": "string"
+				},
+				"images": {
+					"type": "array",
+					"items": {
+						"$ref": "#/$defs/image"
+					}
+				},
+				"text_variants": {
+					"type": "array",
+					"items": {
+						"$ref": "#/$defs/textVariant"
+					}
+				}
+			}
+		},
+		"summary": {
+			"type": "object",
+			"additionalProperties": false,
+			"required": [
+				"id",
+				"slug",
+				"title",
+				"glass_kind",
+				"glass_caption",
+				"updated_at",
+				"published_at",
+				"vehicle",
+				"main_image_url"
+			],
+			"properties": {
+				"id": {
+					"type": "integer",
+					"minimum": 1
+				},
+				"slug": {
+					"type": "string",
+					"minLength": 1,
+					"maxLength": 240,
+					"pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+				},
+				"title": {
+					"type": "string",
+					"minLength": 1
+				},
+				"glass_kind": {
+					"enum": [
+						"windshield",
+						"rear_glass",
+						"side_glass",
+						"other"
+					]
+				},
+				"glass_caption": {
+					"type": "string"
+				},
+				"published_at": {
+					"type": "string",
+					"format": "date-time"
+				},
+				"vehicle": {
+					"$ref": "#/$defs/vehicle"
+				},
+				"main_image_url": {
+					"type": "string",
+					"minLength": 1
+				},
+				"updated_at": {
+					"type": "string",
+					"format": "date-time"
+				}
+			}
+		},
+		"detail": {
+			"type": "object",
+			"additionalProperties": false,
+			"required": [
+				"contract_version",
+				"id",
+				"slug",
+				"title",
+				"glass_kind",
+				"glass_caption",
+				"updated_at",
+				"published_at",
+				"vehicle",
+				"offers",
+				"sections"
+			],
+			"properties": {
+				"contract_version": {
+					"const": 1
+				},
+				"id": {
+					"type": "integer",
+					"minimum": 1
+				},
+				"slug": {
+					"type": "string",
+					"minLength": 1,
+					"maxLength": 240,
+					"pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+				},
+				"title": {
+					"type": "string",
+					"minLength": 1
+				},
+				"glass_kind": {
+					"enum": [
+						"windshield",
+						"rear_glass",
+						"side_glass",
+						"other"
+					]
+				},
+				"glass_caption": {
+					"type": "string"
+				},
+				"published_at": {
+					"type": "string",
+					"format": "date-time"
+				},
+				"vehicle": {
+					"$ref": "#/$defs/vehicle"
+				},
+				"offers": {
+					"type": "array",
+					"items": {
+						"$ref": "#/$defs/offer"
+					}
+				},
+				"sections": {
+					"type": "array",
+					"items": {
+						"$ref": "#/$defs/section"
+					}
+				},
+				"updated_at": {
+					"type": "string",
+					"format": "date-time"
+				}
+			}
+		},
+		"list": {
+			"type": "object",
+			"additionalProperties": false,
+			"required": [
+				"contract_version",
+				"rows",
+				"total",
+				"limit",
+				"offset"
+			],
+			"properties": {
+				"contract_version": {
+					"const": 1
+				},
+				"rows": {
+					"type": "array",
+					"items": {
+						"$ref": "#/$defs/summary"
+					}
+				},
+				"total": {
+					"type": "integer",
+					"minimum": 0
+				},
+				"limit": {
+					"type": "integer",
+					"minimum": 1,
+					"maximum": 100
+				},
+				"offset": {
+					"type": "integer",
+					"minimum": 0
+				}
+			}
+		}
+	}
+}

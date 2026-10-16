@@ -127,7 +127,7 @@ func photoVehicleProjectionRows() []vehicleGroupBodyAnalogueDBRow {
 		GenerationNum: intPtr(8), GenerationCode: photoVehicleString("XV70"),
 		YearFrom: 2017, YearTo: intPtr(2021), RegionCode: photoVehicleString("WD"),
 		BodyID: intPtr(90), BodySeriesCodes: "XV70", BodyYearFrom: intPtr(2018), BodyYearTo: intPtr(2020),
-		BodyTypeCode: photoVehicleString("4D Sed"), BodyTypeName: photoVehicleString("4D Sed"),
+		BodyTypeID: intPtr(101), BodyTypeName: photoVehicleString("4D Sed"),
 	}
 	duplicate := base
 	duplicate.SourceVariantID, duplicate.SourceVehicleGroupID, duplicate.BodyID = 20, 8, intPtr(20)
@@ -199,4 +199,34 @@ func (r *photoVehicleProjectionResult) Scan(dest ...any) error {
 		reflect.ValueOf(destination).Elem().Set(row.Field(index))
 	}
 	return nil
+}
+
+func TestPhotoVehicleProjectionPreservesNullableBodyTypeAndExpandedDescription(t *testing.T) {
+	t.Parallel()
+
+	rows := photoVehicleProjectionRows()[:1]
+	rows[0].BodyTypeDescription = photoVehicleString("(четырёхдверный седан) 4D Sed (Sedan)")
+	rows[0].BodyTypeTitle = photoVehicleString("4D седан")
+	conn := &photoVehicleProjectionQueryer{groupID: 7, rows: rows}
+	analogues, err := loadVehicleGroupBodyAnalogues(context.Background(), conn, 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := analogues[0].PhotoVehicles[0].Name
+	if !strings.HasSuffix(got, "4D Sed (Sedan) (четырёхдверный седан)") {
+		t.Fatalf("expanded body description was replaced by its short name or heading: %q", got)
+	}
+
+	rows[0].BodyTypeID = nil
+	rows[0].BodyTypeName = nil
+	rows[0].BodyTypeTitle = nil
+	rows[0].BodyTypeDescription = nil
+	analogues, err = loadVehicleGroupBodyAnalogues(context.Background(), &photoVehicleProjectionQueryer{groupID: 7, rows: rows}, 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "Toyota Camry / Тойота Камри 8 поколение (2018, 2019, 2020 годы выпуска) в кузове (XV70)"
+	if got := analogues[0].PhotoVehicles[0].Name; got != want {
+		t.Fatalf("nullable catalogue reference should retain the car and body details: got %q, want %q", got, want)
+	}
 }

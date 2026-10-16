@@ -14,6 +14,7 @@ type VehicleModel struct {
 	ID               int                `json:"id" primaryKey:"true" srvCalc:"true"`
 	VehicleBrandID   *int               `json:"vehicle_brand_id"`
 	Name             string             `json:"name" required:"true"`
+	NameShort        *string            `json:"name_short"`
 	NameRus          string             `json:"name_rus" required:"true"`
 	DefaultName      VehicleDefaultName `json:"default_name" required:"true" enum:"vehicle_default_name"`
 	NameVariants     string             `json:"name_variants"`

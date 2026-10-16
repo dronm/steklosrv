@@ -16,6 +16,9 @@ CREATE OR REPLACE VIEW public.vehicle_models_list AS
 		,t.created_at
 		,t.updated_at
 		,t.vehicle_brand_id
+		,t.name_short
+		,t.popularity_type_id
+		,t.vehicle_type_id
 		
 	FROM public.vehicle_models AS t
 	LEFT JOIN popularity_types AS pop ON pop.id = t.popularity_type_id

@@ -20,7 +20,9 @@ const photoOptionProductsSQL = `
 	WITH distributed_products AS (
 		SELECT DISTINCT binding.product_id
 		FROM public.product_vehicle_groups AS binding
-		WHERE binding.vehicle_group_id = $1 AND (
+		JOIN public.products AS scoped_product ON scoped_product.id = binding.product_id
+		JOIN public.product_kinds AS scoped_kind ON scoped_kind.id = scoped_product.product_kind_id
+		WHERE scoped_kind.code = $2 AND binding.vehicle_group_id = $1 AND (
 			EXISTS (
 				SELECT 1 FROM public.product_vehicle_group_variants AS effective_variant
 				JOIN public.vehicle_group_variants AS variant
@@ -44,7 +46,8 @@ const photoOptionProductsSQL = `
 	SELECT product.id, product.features, to_jsonb(product.glass_property),
 		COALESCE(brand.id, 0), COALESCE(brand.name, ''), COALESCE(brand.code, ''),
 		COALESCE(color.code, ''), COALESCE(color.name, ''),
-		COALESCE(parameters.value, '[]'::jsonb), feature_catalogue.value
+		COALESCE(parameters.value, '[]'::jsonb), feature_catalogue.value,
+		to_jsonb(summary_product)
 	FROM distributed_products AS distributed
 	JOIN public.products AS product ON product.id = distributed.product_id
 	LEFT JOIN public.product_brands AS brand ON brand.id = product.product_brand_id
@@ -66,6 +69,9 @@ const photoOptionProductsSQL = `
 		LEFT JOIN public.glass_feature_parameter_values AS catalogue ON catalogue.id = value.catalogue_value_id
 		WHERE value.product_id = product.id
 	) AS parameters ON true
+	LEFT JOIN LATERAL (` + vehicleGroupGlassSummaryProductProjectionSQL + `
+		WHERE product.id = (SELECT min(product_id) FROM distributed_products)
+	) AS summary_product ON true
 	ORDER BY product.id
 `
 
@@ -95,10 +101,14 @@ type photoOptionProduct struct {
 	ColorCode  string
 	ColorName  string
 	Parameters []photoOptionParameter
+	Summary    *vehicleGroupGlassSummaryProductRow
 }
 
-func loadPhotoOptionContext(ctx context.Context, queryer vehicleGroupAnalogueQueryer, groupID int) (*models.VehicleGroupPhotoOptionContext, error) {
-	rows, err := queryer.Query(ctx, photoOptionProductsSQL, groupID)
+func loadPhotoOptionContext(ctx context.Context, queryer vehicleGroupAnalogueQueryer, groupID int, kind string) (*models.VehicleGroupPhotoOptionContext, error) {
+	if err := ValidatePhotoGlassKind(kind); err != nil {
+		return nil, err
+	}
+	rows, err := queryer.Query(ctx, photoOptionProductsSQL, groupID, kind)
 	if err != nil {
 		return nil, fmt.Errorf("load distributed photo options: %w", err)
 	}
@@ -107,9 +117,9 @@ func loadPhotoOptionContext(ctx context.Context, queryer vehicleGroupAnalogueQue
 	definitions := make([]photoOptionDefinition, 0)
 	for rows.Next() {
 		var product photoOptionProduct
-		var features, properties, parameters, catalogue []byte
+		var features, properties, parameters, catalogue, summary []byte
 		if err := rows.Scan(&product.ID, &features, &properties, &product.BrandID, &product.BrandName, &product.BrandCode,
-			&product.ColorCode, &product.ColorName, &parameters, &catalogue); err != nil {
+			&product.ColorCode, &product.ColorName, &parameters, &catalogue, &summary); err != nil {
 			return nil, fmt.Errorf("scan distributed photo options: %w", err)
 		}
 		product.Features, err = decodePhotoOptionFeatures(features)
@@ -119,7 +129,7 @@ func loadPhotoOptionContext(ctx context.Context, queryer vehicleGroupAnalogueQue
 		for _, value := range []struct {
 			raw  []byte
 			dest any
-		}{{properties, &product.Properties}, {parameters, &product.Parameters}, {catalogue, &definitions}} {
+		}{{properties, &product.Properties}, {parameters, &product.Parameters}, {catalogue, &definitions}, {summary, &product.Summary}} {
 			if len(value.raw) > 0 && string(value.raw) != "null" {
 				if err := json.Unmarshal(value.raw, value.dest); err != nil {
 					return nil, fmt.Errorf("decode product %d photo option values: %w", product.ID, err)
@@ -131,7 +141,51 @@ func loadPhotoOptionContext(ctx context.Context, queryer vehicleGroupAnalogueQue
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("iterate distributed photo options: %w", err)
 	}
-	return buildPhotoOptionContext(groupID, products, definitions), nil
+	// Release the product result before asking for columns on the same connection.
+	rows.Close()
+	result := buildPhotoOptionContext(groupID, products, definitions)
+	result.GlassKind = kind
+	result.Signature = photoOptionContextSignature(result)
+	if result.FirstProductID == nil {
+		return result, nil
+	}
+	columns, err := loadVehicleGroupGlassSummaryColumns(ctx, queryer)
+	if err != nil {
+		return nil, err
+	}
+	for _, product := range products {
+		if product.ID == *result.FirstProductID {
+			if product.Summary == nil {
+				return nil, fmt.Errorf("first distributed product %d has no glass summary projection", product.ID)
+			}
+			result.SummaryOptions = buildPhotoSummaryOptions(*product.Summary, columns)
+			return result, nil
+		}
+	}
+	return nil, fmt.Errorf("first distributed product %d was not loaded", *result.FirstProductID)
+}
+
+func buildPhotoSummaryOptions(
+	product vehicleGroupGlassSummaryProductRow,
+	columns []models.VehicleGroupGlassSummaryColumn,
+) []models.VehicleGroupPhotoSummaryOption {
+	result := make([]models.VehicleGroupPhotoSummaryOption, 0)
+	cells := summaryCells(product)
+	for _, column := range columns {
+		switch column.Code {
+		case "acoustic", "protection", "projection", "sun_strip", "steering", "rain_light_sensor",
+			"humidity_sensor", "camera_count", "camera_heat", "wiper_heat", "full_heat", "antennas":
+		default:
+			continue
+		}
+		value := strings.TrimSpace(cells[column.Code])
+		if value != "" && value != "-" {
+			result = append(result, models.VehicleGroupPhotoSummaryOption{
+				Code: column.Code, Label: column.Label, Value: value,
+			})
+		}
+	}
+	return result
 }
 
 func decodePhotoOptionFeatures(raw []byte) (map[string]bool, error) {
@@ -170,8 +224,8 @@ func decodePhotoOptionFeatures(raw []byte) (map[string]bool, error) {
 	return result, nil
 }
 
-// Match effective-value presence in the Glasses summary: false/null/missing
-// values are absent, while a nonempty textual or numeric feature is present.
+// Preserve the feature-presence rules used by existing photo-processing
+// dependencies. The display-only summary uses the shared Glasses projection.
 func photoOptionFeaturePresent(raw json.RawMessage) bool {
 	value := strings.TrimSpace(string(raw))
 	if value == "" || value == "null" || value == "false" {
@@ -188,6 +242,7 @@ func buildPhotoOptionContext(groupID int, products []photoOptionProduct, definit
 	result := &models.VehicleGroupPhotoOptionContext{
 		VehicleGroupID: groupID,
 		Options:        make([]models.VehicleGroupPhotoOption, 0),
+		SummaryOptions: make([]models.VehicleGroupPhotoSummaryOption, 0),
 		BrandProfiles:  make([]models.VehicleGroupPhotoBrandProfile, 0),
 	}
 	catalogue := make(map[string]photoOptionDefinition)
@@ -217,6 +272,12 @@ func buildPhotoOptionContext(groupID int, products []photoOptionProduct, definit
 			continue
 		}
 		seenProducts[product.ID] = true
+		// The summary uses the first distributed product in the query's stable
+		// ascending ID order, including a product with no effective options.
+		if result.FirstProductID == nil || product.ID < *result.FirstProductID {
+			id := product.ID
+			result.FirstProductID = &id
+		}
 		productFeatures := make(map[string]bool)
 		for code, present := range product.Features {
 			productFeatures[code] = present
@@ -380,7 +441,7 @@ func photoBrandSelectionKey(selection models.VehicleGroupBrandPhotoSelection) st
 // redistributing a product with the same semantics keeps processed photos valid.
 func photoOptionContextSignature(optionContext *models.VehicleGroupPhotoOptionContext) string {
 	semantics := make([]string, 0, len(optionContext.Options)+1)
-	semantics = append(semantics, "has_products:"+strconv.FormatBool(optionContext.ProductCount > 0))
+	semantics = append(semantics, "glass_kind:"+optionContext.GlassKind, "has_products:"+strconv.FormatBool(optionContext.ProductCount > 0))
 	for _, option := range optionContext.Options {
 		semantics = append(semantics, "option:"+option.Code+":"+strconv.FormatBool(option.AllProducts))
 	}
@@ -437,14 +498,18 @@ func photoOptionReview(slot string, settings json.RawMessage, optionContext *mod
 		return true, []string{"У группы нет распределённых товаров."}
 	}
 	var stored struct {
-		Dependency *models.PhotoOptionDependency           `json:"option_dependency"`
-		Labels     []string                                `json:"labels"`
-		Brand      *models.VehicleGroupBrandPhotoSelection `json:"brand"`
+		Dependency       *models.PhotoOptionDependency           `json:"option_dependency"`
+		Labels           []string                                `json:"labels"`
+		Brand            *models.VehicleGroupBrandPhotoSelection `json:"brand"`
+		EditableCaptions bool                                    `json:"editable_captions"`
 	}
 	if len(settings) > 0 && json.Unmarshal(settings, &stored) != nil {
 		return true, []string{"Не удалось определить опции обработанного фото."}
 	}
 	dependency := stored.Dependency
+	if equipmentPhotoSlot(slot) && stored.EditableCaptions {
+		expected = newPhotoOptionDependency("options_inside", nil, nil, optionContext)
+	}
 	if dependency == nil {
 		dependency = newPhotoOptionDependency(slot, stored.Labels, stored.Brand, nil)
 		if dependency.Mode == "all" {

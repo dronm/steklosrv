@@ -48,7 +48,23 @@ func (s *VehicleService) Create(ctx context.Context, input modelbind.ModelInput[
 		return nil, err
 	}
 
-	result, err := webapp.InsertModelInput(ctx, s.DB, input, nil)
+	if input.Model == nil {
+		return nil, webapp.BadRequest("vehicle input is required", nil)
+	}
+	pool, connID, err := s.DB.GetPrimary(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("get vehicle connection: %w", err)
+	}
+	defer s.DB.Release(pool, connID)
+	var result map[string]any
+	err = withVehicleBodyTypeReferenceTransaction(ctx, pool.Conn(), func() error {
+		if err := normalizeVehicleBodyTypeReference(ctx, pool.Conn(), input.Model.Body); err != nil {
+			return err
+		}
+		var err error
+		result, err = webapp.InsertModelInputWithConn(ctx, pool.Conn(), input, nil)
+		return err
+	})
 	if err != nil {
 		return nil, fmt.Errorf("insert vehicle: %w", err)
 	}
@@ -75,13 +91,25 @@ func (s *VehicleService) Update(
 		return wmodels.RowsAffectedResponse{}, webapp.BadRequest("vehicle id is required", nil)
 	}
 
-	rowsAffected, err := webapp.UpdateModelInput(
-		ctx,
-		s.DB,
-		input.Keys,
-		input.Input,
-		nil,
-	)
+	if input.Input.Model == nil {
+		return wmodels.RowsAffectedResponse{}, webapp.BadRequest("vehicle input is required", nil)
+	}
+	pool, connID, err := s.DB.GetPrimary(ctx)
+	if err != nil {
+		return wmodels.RowsAffectedResponse{}, fmt.Errorf("get vehicle connection: %w", err)
+	}
+	defer s.DB.Release(pool, connID)
+	var rowsAffected int64
+	err = withVehicleBodyTypeReferenceTransaction(ctx, pool.Conn(), func() error {
+		if input.Input.IsPresent("body") {
+			if err := normalizeVehicleBodyTypeReference(ctx, pool.Conn(), input.Input.Model.Body); err != nil {
+				return err
+			}
+		}
+		var err error
+		rowsAffected, err = webapp.UpdateModelInputWithConn(ctx, pool.Conn(), input.Keys, input.Input, nil)
+		return err
+	})
 	if err != nil {
 		return wmodels.RowsAffectedResponse{}, fmt.Errorf("update vehicle %d: %w", input.Keys.ID, err)
 	}
@@ -143,6 +171,14 @@ func (s *VehicleService) Detail(ctx context.Context, id int) (*models.Vehicle, e
 		return nil, fmt.Errorf("fetch vehicle %d: %w", id, err)
 	}
 
+	pool, connID, err := s.DB.GetPrimary(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("get vehicle body type labels connection: %w", err)
+	}
+	defer s.DB.Release(pool, connID)
+	if err := hydrateVehicleBodyTypeReferences(ctx, pool.Conn(), []*models.Vehicle{result}); err != nil {
+		return nil, err
+	}
 	return result, nil
 }
 
@@ -157,6 +193,14 @@ func (s *VehicleService) List(ctx context.Context, params modelbind.CollectionPa
 	rows, total, err := webapp.FetchCollectionModel(ctx, s.DB, &models.Vehicle{}, params)
 	if err != nil {
 		return wmodels.CollectionResponse[*models.Vehicle]{}, fmt.Errorf("fetch vehicle collection: %w", err)
+	}
+	pool, connID, err := s.DB.GetPrimary(ctx)
+	if err != nil {
+		return wmodels.CollectionResponse[*models.Vehicle]{}, fmt.Errorf("get vehicle body type labels connection: %w", err)
+	}
+	defer s.DB.Release(pool, connID)
+	if err := hydrateVehicleBodyTypeReferences(ctx, pool.Conn(), rows); err != nil {
+		return wmodels.CollectionResponse[*models.Vehicle]{}, err
 	}
 
 	return wmodels.CollectionResponse[*models.Vehicle]{

@@ -17,6 +17,8 @@ func BuildRoutes() []webapp.Route {
 			_ = webapp.WriteJSON(w, http.StatusOK, map[string]any{"ok": true})
 		}),
 	)
+	publicSiteCardRoutes(&api)
+	siteCardPublicationRoutes(&api)
 
 	mainMenuRoutes(&api)
 	applicationRouteRoutes(&api)
@@ -27,6 +29,7 @@ func BuildRoutes() []webapp.Route {
 	marketPlaceTemplateRoutes(&api)
 	catalogueGroupRoutes(&api)
 	catalogueItemRoutes(&api)
+	workScheduleRoutes(&api)
 	textBlockRoutes(&api)
 	cardTemplateRoutes(&api)
 	cardBlockRoutes(&api)

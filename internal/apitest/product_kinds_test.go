@@ -62,15 +62,17 @@ func TestProductKindCRUD(t *testing.T) {
 		Name:     "product kind",
 		BasePath: "/api/product-kinds",
 		CreateBody: map[string]any{
-			"code":       TestID("PRODUCT_KIND"),
-			"name":       "Integration test kind",
-			"sort_order": 100,
-			"is_active":  true,
+			"code":          TestID("PRODUCT_KIND"),
+			"name":          "Integration test kind",
+			"photo_caption": "тестовое стекло",
+			"sort_order":    100,
+			"is_active":     true,
 		},
 		UpdateBody: map[string]any{
-			"name":       "Updated integration test kind",
-			"sort_order": 110,
-			"is_active":  false,
+			"name":          "Updated integration test kind",
+			"photo_caption": "изменённое стекло",
+			"sort_order":    110,
+			"is_active":     false,
 		},
 		KeyFromBody: IDKey,
 		CheckUpdated: func(t *testing.T, detail map[string]any) {
@@ -78,6 +80,9 @@ func TestProductKindCRUD(t *testing.T) {
 
 			if detail["name"] != "Updated integration test kind" {
 				t.Fatalf("expected updated product kind name, got %v", detail["name"])
+			}
+			if detail["photo_caption"] != "изменённое стекло" {
+				t.Fatalf("expected editable product kind photo caption, got %v", detail["photo_caption"])
 			}
 			if IntFromJSON(t, detail, "sort_order") != 110 {
 				t.Fatalf("expected product kind sort_order=110, got %v", detail["sort_order"])

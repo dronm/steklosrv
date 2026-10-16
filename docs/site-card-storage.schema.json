@@ -1,0 +1,189 @@
+{
+	"$schema": "https://json-schema.org/draft/2020-12/schema",
+	"$id": "urn:steklo:site-card-storage:v1",
+	"title": "Steklo single-content site-card storage contract v1",
+	"$ref": "#/$defs/detail",
+	"$defs": {
+		"savedCard": {
+			"type": "object",
+			"additionalProperties": false,
+			"required": [
+				"id",
+				"slug",
+				"title",
+				"vehicle_group_id",
+				"glass_kind",
+				"photo_variant_id",
+				"is_active",
+				"created_at",
+				"updated_at",
+				"is_published",
+				"published_at",
+				"unpublished_at",
+				"source_status",
+				"source_checked_at",
+				"contract_version",
+				"generated_at",
+				"content_hash"
+			],
+			"properties": {
+				"id": {
+					"type": "integer",
+					"minimum": 1
+				},
+				"slug": {
+					"type": "string",
+					"minLength": 1,
+					"maxLength": 240,
+					"pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+				},
+				"title": {
+					"type": "string",
+					"minLength": 1
+				},
+				"vehicle_group_id": {
+					"type": "integer",
+					"minimum": 1
+				},
+				"glass_kind": {
+					"enum": [
+						"windshield",
+						"rear_glass",
+						"side_glass",
+						"other"
+					]
+				},
+				"photo_variant_id": {
+					"type": "integer",
+					"minimum": 1
+				},
+				"is_active": {
+					"type": "boolean"
+				},
+				"created_at": {
+					"type": "string",
+					"format": "date-time"
+				},
+				"updated_at": {
+					"type": "string",
+					"format": "date-time"
+				},
+				"is_published": {
+					"type": "boolean"
+				},
+				"published_at": {
+					"type": [
+						"string",
+						"null"
+					],
+					"format": "date-time"
+				},
+				"unpublished_at": {
+					"type": [
+						"string",
+						"null"
+					],
+					"format": "date-time"
+				},
+				"source_status": {
+					"enum": [
+						"unknown",
+						"current",
+						"outdated",
+						"removed"
+					]
+				},
+				"source_checked_at": {
+					"type": [
+						"string",
+						"null"
+					],
+					"format": "date-time"
+				},
+				"contract_version": {
+					"const": 1
+				},
+				"generated_at": {
+					"type": "string",
+					"format": "date-time"
+				},
+				"content_hash": {
+					"type": "string",
+					"pattern": "^[0-9a-f]{64}$"
+				}
+			}
+		},
+		"detail": {
+			"type": "object",
+			"additionalProperties": false,
+			"required": [
+				"card",
+				"content"
+			],
+			"properties": {
+				"card": {
+					"$ref": "#/$defs/savedCard"
+				},
+				"content": {
+					"$ref": "urn:steklo:site-card-preview:v1",
+					"properties": {
+						"cards": {
+							"minItems": 1,
+							"maxItems": 1
+						}
+					}
+				}
+			}
+		},
+		"list": {
+			"type": "object",
+			"additionalProperties": false,
+			"required": [
+				"rows",
+				"total"
+			],
+			"properties": {
+				"rows": {
+					"type": "array",
+					"items": {
+						"$ref": "#/$defs/savedCard"
+					}
+				},
+				"total": {
+					"type": "integer",
+					"minimum": 0
+				}
+			}
+		},
+		"saveResult": {
+			"type": "object",
+			"additionalProperties": false,
+			"required": [
+				"cards",
+				"created_count",
+				"updated_count",
+				"unchanged_count"
+			],
+			"properties": {
+				"cards": {
+					"type": "array",
+					"items": {
+						"$ref": "#/$defs/savedCard"
+					}
+				},
+				"created_count": {
+					"type": "integer",
+					"minimum": 0
+				},
+				"unchanged_count": {
+					"type": "integer",
+					"minimum": 0
+				},
+				"updated_count": {
+					"type": "integer",
+					"minimum": 0
+				}
+			}
+		}
+	}
+}

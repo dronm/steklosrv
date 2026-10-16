@@ -179,7 +179,7 @@ def escape_label(value: str) -> str:
 
 def read_json(path: Path) -> Any:
 	try:
-		if path.stat().st_size > 64 * 1024:
+		if path.stat().st_size > 1024 * 1024:
 			raise RenderError(f"JSON file is too large: {path.name}")
 		return json.loads(path.read_text(encoding="utf-8"))
 	except (OSError, UnicodeError, json.JSONDecodeError) as error:

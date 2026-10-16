@@ -10,7 +10,7 @@ The calculation uses:
 - `vehicle_group_variant_twins` for analogue relationships;
 - `vehicle_groups`, `vehicle_models`, and `vehicle_brands` for generation and vehicle names;
 - `vehicle_group_bodies` for series, indexes, body years, body name, and body type;
-- `vehicle_body_types` for the current body-type description;
+- `vehicle_body_types`, joined by `vehicle_body_type_id`, for the current body-type label and expanded description;
 - `vehicle_regions` for market names and descriptions.
 
 Twin relationships are treated as an undirected connected graph. Therefore, when A is linked to B and B is linked to C, every subgroup in that component receives A, B, and C in its analogue calculation.
@@ -78,7 +78,7 @@ Rules reproduced from the workbook comments:
 5. If indexes exist, render `series (index1, index2, ...)`.
 6. If indexes do not exist, put the selected series/generation code in parentheses.
 7. A body name such as `GR Sport` precedes the series/index expression.
-8. Body type descriptions stored as `(Russian) Latin` are rendered as `Latin (Russian)`.
+8. Body type `description` values stored as `(Russian) Latin` are rendered as `Latin (Russian)`. An absent description falls back to `name`, then `title`.
 9. Duplicate final descriptions are removed case-insensitively.
 
 ## Frontend behavior

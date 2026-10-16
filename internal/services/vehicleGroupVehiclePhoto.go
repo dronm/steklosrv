@@ -24,11 +24,15 @@ import (
 )
 
 type VehicleGroupEditablePhotoInput struct {
-	GroupID   int
-	VehicleID int
-	Slot      string
-	Texts     []string
-	Logo      bool
+	GroupID                 int
+	GlassKind               string
+	VehicleSignature        string
+	VehicleContextSignature string
+	GlassCaptionContext     *string
+	VehicleID               int
+	Slot                    string
+	Texts                   []string
+	Logo                    bool
 	// TemplateCode is resolved by the service, never selected by the client.
 	TemplateCode    *string
 	SourceItemID    int64
@@ -49,6 +53,9 @@ type VehicleGroupEditablePhotoInput struct {
 
 func validateEditablePhotoInput(input VehicleGroupEditablePhotoInput) error {
 	meaning, common := commonPhotoMeaning(input.Slot)
+	if err := ValidatePhotoGlassKind(input.GlassKind); err != nil {
+		return err
+	}
 	if input.GroupID <= 0 || (!common && input.VehicleID <= 0) || (common && input.VehicleID != 0) {
 		return webapp.BadRequest("vehicle group and vehicle ids are required", nil)
 	}
@@ -64,7 +71,7 @@ func validateEditablePhotoInput(input VehicleGroupEditablePhotoInput) error {
 		}
 	}
 	if input.Texts != nil {
-		if len(input.Texts) != 5 {
+		if len(input.Texts) != 5 && (input.Slot != "catalog" || len(input.Texts) != 3) {
 			return webapp.BadRequest("five photo text fields are required", nil)
 		}
 		for _, value := range input.Texts {
@@ -73,7 +80,56 @@ func validateEditablePhotoInput(input VehicleGroupEditablePhotoInput) error {
 			}
 		}
 	}
+	if len(input.Labels) > 40 {
+		return webapp.BadRequest("at most forty photo caption lines are allowed", nil)
+	}
+	if len(input.Labels) > 0 && !editablePhotoCaptions(input.Slot) {
+		return webapp.BadRequest("labels are available only for option and equipment photos", nil)
+	}
+	for _, label := range input.Labels {
+		if utf8.RuneCountInString(label) > 4000 {
+			return webapp.BadRequest("photo caption is too long", nil)
+		}
+	}
 	return nil
+}
+
+// The established storage shape has five strings. Catalogue photos expose
+// only the three vehicle fields, in their own order, without changing that shape.
+func normalizeEditablePhotoTexts(input *VehicleGroupEditablePhotoInput) {
+	if input.Slot != "catalog" {
+		return
+	}
+	if len(input.Texts) == 3 {
+		input.Texts = append(append([]string(nil), input.Texts...), "", "")
+	} else if len(input.Texts) == 5 {
+		// Older clients submitted the hidden main-photo defaults for this slot.
+		input.Texts = []string{input.Texts[1], input.Texts[2], input.Texts[3], "", ""}
+	}
+}
+
+func equipmentPhotoSlot(slot string) bool {
+	return strings.HasPrefix(slot, "equipment_") && !strings.HasPrefix(slot, "equipment_collage_")
+}
+
+func editablePhotoCaptions(slot string) bool {
+	return slot == "options_external" || slot == "options_inside" || equipmentPhotoSlot(slot)
+}
+
+func editablePhotoRenderContent(input VehicleGroupEditablePhotoInput) (string, []string, []string) {
+	switch input.Slot {
+	case "main":
+		return "main", input.Texts, nil
+	case "catalog":
+		return "catalog", input.Texts[:3], nil
+	case "options_external", "options_inside":
+		return "options", nil, input.Labels
+	default:
+		if equipmentPhotoSlot(input.Slot) || len(input.Components) > 0 {
+			return "equipment", nil, input.Labels
+		}
+		return "frame", nil, nil
+	}
 }
 
 func validateEditablePhotoProcessInput(input VehicleGroupEditablePhotoInput) error {
@@ -99,44 +155,64 @@ func predefinedPhotoTemplate(slot string, logo bool) *string {
 	return &code
 }
 
-func (s *VehicleGroupPhotoService) VehiclePhotos(ctx context.Context, groupID int) (*models.VehicleGroupVehiclePhotos, error) {
+func (s *VehicleGroupPhotoService) VehiclePhotos(ctx context.Context, input VehicleGroupPhotoScopeInput) (*models.VehicleGroupVehiclePhotos, error) {
 	if err := s.ready(); err != nil {
 		return nil, err
 	}
-	result := &models.VehicleGroupVehiclePhotos{VehicleGroupID: groupID, Photos: make([]models.VehicleGroupVehiclePhoto, 0)}
+	groupID := input.GroupID
+	result := &models.VehicleGroupVehiclePhotos{VehicleGroupID: groupID, GlassKinds: photoGlassKinds(), Photos: make([]models.VehicleGroupVehiclePhoto, 0), AllSourceItemIDs: make([]int64, 0)}
 	pool, id, err := s.DB.GetPrimary(ctx)
 	if err != nil {
 		return nil, err
 	}
 	defer s.DB.Release(pool, id)
-	conn := pool.Conn()
-	analogues, err := loadVehicleGroupBodyAnalogues(ctx, conn, groupID)
+	conn, err := pool.Conn().Begin(ctx)
 	if err != nil {
 		return nil, err
 	}
-	result.Vehicles = distinctPhotoVehicles(analogues)
+	defer conn.Rollback(ctx)
+	if err := lockPhotoVariantSources(ctx, conn); err != nil {
+		return nil, err
+	}
+	result.GlassKind, err = resolvePhotoGlassKind(ctx, conn, groupID, input.GlassKind)
+	if err != nil {
+		return nil, err
+	}
+	result.Vehicles, err = ensurePhotoVariants(ctx, conn, groupID, result.GlassKind)
+	if err != nil {
+		return nil, err
+	}
+	result.ArchivedVehicles, err = loadArchivedPhotoVariants(ctx, conn, groupID, result.GlassKind)
+	if err != nil {
+		return nil, err
+	}
+	result.ArchivedPhotos = make([]models.VehicleGroupVehiclePhoto, 0)
 	visible := make(map[int]bool, len(result.Vehicles))
 	for _, vehicle := range result.Vehicles {
 		visible[vehicle.ID] = true
 	}
 	err = conn.QueryRow(ctx, `
 		SELECT g.article_num,
-			CASE WHEN g.brand_default_name = 'rus' THEN b.name_rus ELSE b.name END
+			CASE WHEN g.brand_default_name = 'rus' THEN b.name_rus ELSE b.name END,
+			COALESCE(kind.photo_caption, '')
 		FROM public.vehicle_groups g
 		JOIN public.vehicle_models m ON m.id = g.vehicle_model_id
 		JOIN public.vehicle_brands b ON b.id = m.vehicle_brand_id
-		WHERE g.id = $1`, groupID).Scan(&result.Article, &result.Brand)
+		LEFT JOIN public.product_kinds AS kind ON kind.code = $2
+		WHERE g.id = $1`, groupID, result.GlassKind).Scan(&result.Article, &result.Brand, &result.GlassCaption)
 	if err != nil {
 		return nil, err
 	}
 	rows, err := conn.Query(ctx, `
-		SELECT p.vehicle_group_body_id, p.slot, p.media_asset_id, p.texts, p.template_code, p.generated_at, p.source_item_id, p.logo, p.settings,
+		SELECT p.photo_variant_id, p.slot, p.media_asset_id, p.texts, p.template_code, p.generated_at, p.source_item_id, p.logo, p.settings,
 			a.stored_path, COALESCE(NULLIF(a.preview_path, ''), a.stored_path),
 			CASE WHEN template.code IS NULL THEN NULL ELSE to_jsonb(template) END
 		FROM public.vehicle_group_vehicle_photos p
+		JOIN public.vehicle_group_photo_variants AS variant ON variant.id = p.photo_variant_id AND variant.vehicle_group_id = p.vehicle_group_id
 		JOIN public.media_assets a ON a.id = p.media_asset_id
 		LEFT JOIN public.media_bank_entries_list template ON template.code = p.template_code
-		WHERE p.vehicle_group_id = $1 ORDER BY p.vehicle_group_body_id, p.slot`, groupID)
+		WHERE p.vehicle_group_id = $1 AND variant.glass_kind = $2
+		ORDER BY p.photo_variant_id, p.slot`, groupID, result.GlassKind)
 	if err != nil {
 		return nil, err
 	}
@@ -147,9 +223,6 @@ func (s *VehicleGroupPhotoService) VehiclePhotos(ctx context.Context, groupID in
 		var texts, templateJSON []byte
 		if err := rows.Scan(&p.VehicleID, &p.Slot, &p.MediaAssetID, &texts, &p.TemplateCode, &p.GeneratedAt, &p.SourceItemID, &p.Logo, &p.Settings, &stored, &preview, &templateJSON); err != nil {
 			return nil, err
-		}
-		if !visible[p.VehicleID] {
-			continue
 		}
 		if err := json.Unmarshal(texts, &p.Texts); err != nil {
 			return nil, err
@@ -163,19 +236,36 @@ func (s *VehicleGroupPhotoService) VehiclePhotos(ctx context.Context, groupID in
 			bank := &MediaBankEntryService{Config: s.ImagesConfig}
 			p.Template = bank.toResponse(&template)
 		}
-		result.Photos = append(result.Photos, p)
+		if visible[p.VehicleID] {
+			result.Photos = append(result.Photos, p)
+		} else {
+			result.ArchivedPhotos = append(result.ArchivedPhotos, p)
+		}
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
 	rows.Close()
-	optionContext, err := loadPhotoOptionContext(ctx, conn, groupID)
+	optionContext, err := loadPhotoOptionContext(ctx, conn, groupID, result.GlassKind)
 	if err != nil {
 		return nil, err
 	}
 	for index := range result.Photos {
 		photo := &result.Photos[index]
 		photo.NeedsReview, photo.ReviewReasons = photoOptionReview(photo.Slot, photo.Settings, optionContext)
+		vehicle, err := findPhotoVariant(result.Vehicles, photo.VehicleID)
+		if err != nil {
+			return nil, err
+		}
+		photo.ReviewReasons = append(photo.ReviewReasons, photoVehicleReview(photo.Slot, photo.Settings, vehicle.Signature, result.GlassCaption)...)
+		photo.NeedsReview = len(photo.ReviewReasons) > 0
+	}
+	result.AllSourceItemIDs, err = loadAllPhotoSourceItemIDs(ctx, conn, groupID)
+	if err != nil {
+		return nil, err
+	}
+	if err := conn.Commit(ctx); err != nil {
+		return nil, err
 	}
 	return result, nil
 }
@@ -207,7 +297,7 @@ func (s *VehicleGroupPhotoService) VehicleProcess(ctx context.Context, input Veh
 	if err := s.processEditablePhoto(ctx, input); err != nil {
 		return nil, err
 	}
-	return s.VehiclePhotos(ctx, input.GroupID)
+	return s.VehiclePhotos(ctx, VehicleGroupPhotoScopeInput{GroupID: input.GroupID, GlassKind: input.GlassKind})
 }
 
 func (s *VehicleGroupPhotoService) processEditablePhoto(ctx context.Context, input VehicleGroupEditablePhotoInput) error {
@@ -219,11 +309,17 @@ func (s *VehicleGroupPhotoService) processEditablePhoto(ctx context.Context, inp
 	if input.Slot == "main" {
 		input.Logo = false
 	}
+	normalizeEditablePhotoTexts(&input)
 	if err := validateEditablePhotoProcessInput(input); err != nil {
 		return err
 	}
 	if input.Slot == "main" {
 		if err := s.prepareMainPhotoOptions(ctx, &input); err != nil {
+			return err
+		}
+	}
+	if _, common := commonPhotoMeaning(input.Slot); !common {
+		if err := s.prepareVehiclePhotoSnapshot(ctx, &input); err != nil {
 			return err
 		}
 	}
@@ -267,7 +363,7 @@ func (s *VehicleGroupPhotoService) processEditablePhoto(ctx context.Context, inp
 	if input.Upload.Reader == nil {
 		return webapp.BadRequest("Выберите исходное фото.", nil)
 	}
-	metadata := map[string]any{"origin": "vehicle_group_vehicle_photo", "vehicle_group_id": input.GroupID, "vehicle_id": input.VehicleID, "processing": "original"}
+	metadata := map[string]any{"origin": "vehicle_group_vehicle_photo", "vehicle_group_id": input.GroupID, "vehicle_id": input.VehicleID, "glass_kind": input.GlassKind, "processing": "original"}
 	if _, common := commonPhotoMeaning(input.Slot); common {
 		metadata["origin"], metadata["vehicle_group_id"], metadata["slot"] = "vehicle_group_common_photo", input.GroupID, input.Slot
 		delete(metadata, "vehicle_id")
@@ -275,7 +371,7 @@ func (s *VehicleGroupPhotoService) processEditablePhoto(ctx context.Context, inp
 	if source != nil {
 		metadata["source_item_id"], metadata["source_media_asset_id"] = input.SourceItemID, source.AssetID
 	}
-	if template != nil || len(input.Components) > 0 || len(input.Labels) > 0 {
+	if template != nil || input.Slot == "catalog" || editablePhotoCaptions(input.Slot) || len(input.Components) > 0 {
 		sourcePath := filepath.Join(work, "source")
 		digest, err := snapshotPhotoInput(ctx, input.Upload.Reader, sourcePath, limit)
 		if err != nil {
@@ -306,13 +402,15 @@ func (s *VehicleGroupPhotoService) processEditablePhoto(ctx context.Context, inp
 		if err != nil {
 			return err
 		}
-		mode, layout := "frame", rendering.CarLayoutPath
-		if input.Slot == "main" {
-			mode, layout = "main", rendering.MainLayoutPath
+		mode, texts, labels := editablePhotoRenderContent(input)
+		layout := ""
+		if mode == "main" {
+			layout = rendering.MainLayoutPath
+		} else if mode == "frame" {
+			layout = rendering.CarLayoutPath
 		}
-		request := photocompose.Request{Mode: mode, SourcePath: sourcePath, TemplatePath: templatePath, Texts: input.Texts, LayoutPath: layout}
-		if len(input.Components) > 0 || len(input.Labels) > 0 {
-			request.Mode, request.LayoutPath, request.Labels = "equipment", "", input.Labels
+		request := photocompose.Request{Mode: mode, SourcePath: sourcePath, TemplatePath: templatePath, Texts: texts, Labels: labels, LayoutPath: layout}
+		if mode == "equipment" {
 			request.SourcePaths = []string{sourcePath}
 			extraComponents := input.Components
 			if len(extraComponents) > 0 {
@@ -329,7 +427,6 @@ func (s *VehicleGroupPhotoService) processEditablePhoto(ctx context.Context, inp
 				}
 				request.SourcePaths = append(request.SourcePaths, componentPath)
 			}
-			mode = "equipment"
 		}
 		result, err := renderer.Render(ctx, request)
 		if err != nil {
@@ -462,8 +559,8 @@ func (s *VehicleGroupPhotoService) prepareEditablePhotoSource(ctx context.Contex
 		if err != nil {
 			return nil, err
 		}
-	} else if err := requirePhotoVehicle(ctx, pool.Conn(), input.GroupID, input.VehicleID); err != nil {
-		return nil, err
+	} else if input.VehicleContextSignature == "" {
+		return nil, webapp.BadRequest("vehicle photo context is required", nil)
 	}
 	if input.BankSource != nil {
 		return nil, nil
@@ -513,54 +610,38 @@ func (s *VehicleGroupPhotoService) saveEditablePhoto(ctx context.Context, input 
 		return "", err
 	}
 	defer tx.Rollback(ctx)
-	if input.OptionContextSignature != "" {
-		// Follow Glasses' lock order before taking the group row lock. The
-		// second namespace also serializes distribution propagated from twins.
-		for _, namespace := range []int32{vehicleGroupGlassAdvisoryLockNamespace, vehicleGroupGlassAdvisoryLockNamespace + 1} {
-			if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1::integer, $2::integer)", namespace, input.GroupID); err != nil {
-				return "", fmt.Errorf("lock photo option distribution for vehicle group %d: %w", input.GroupID, err)
-			}
+	// The source lock also serializes distribution/product changes. Take it
+	// before owner rows and avoid acquiring distribution advisories afterward.
+	// Source invalidation locks are taken before owner rows, matching the BEFORE
+	// STATEMENT source triggers. A concurrent Bodies change commits after this
+	// photo or is reconciled before its signature is checked.
+	if err := lockPhotoVariantSources(ctx, tx); err != nil {
+		return "", err
+	}
+	_, common := commonPhotoMeaning(input.Slot)
+	if !common {
+		vehicles, err := ensurePhotoVariants(ctx, tx, input.GroupID, input.GlassKind)
+		if err != nil {
+			return "", err
+		}
+		vehicle, err := findPhotoVariant(vehicles, input.VehicleID)
+		if err != nil {
+			return "", err
+		}
+		if vehicle.Signature != input.VehicleContextSignature {
+			return "", webapp.Conflict("Автомобиль изменился во время обработки. Обновите вкладку и повторите обработку.", nil)
+		}
+		if err := recheckMainPhotoCaption(ctx, tx, input); err != nil {
+			return "", err
 		}
 	}
-	// Serialize slot replacements within the owner group, then recheck the
-	// current analogue graph after rendering. Source cars can belong to other groups.
 	var groupID int
-	_, common := commonPhotoMeaning(input.Slot)
 	err = tx.QueryRow(ctx, `SELECT id FROM public.vehicle_groups WHERE id = $1 FOR UPDATE`, input.GroupID).Scan(&groupID)
 	if errors.Is(err, ds.ErrNoRows) {
 		return "", webapp.NotFound("vehicle group not found", nil)
 	}
 	if err != nil {
 		return "", err
-	}
-	if !common {
-		// A source body/variant cannot disappear or become inactive during publication.
-		var bodyID int
-		err = tx.QueryRow(ctx, `SELECT b.id FROM public.vehicle_group_bodies b
- JOIN public.vehicle_group_variants v ON v.id = b.vehicle_group_variant_id
- WHERE b.id = $1 AND b.is_active AND v.is_active FOR SHARE OF b, v`, input.VehicleID).Scan(&bodyID)
-		if errors.Is(err, ds.ErrNoRows) {
-			return "", webapp.NotFound("vehicle is no longer available", nil)
-		}
-		if err != nil {
-			return "", err
-		}
-		// Lock existing graph edges before re-reading membership: unlinking during
-		// rendering is rejected, and unlinking during commit waits for publication.
-		rows, lockErr := tx.Query(ctx, photoVehicleGraphLocksSQL, input.GroupID)
-		if lockErr != nil {
-			return "", lockErr
-		}
-		for rows.Next() {
-		}
-		lockErr = rows.Err()
-		rows.Close()
-		if lockErr != nil {
-			return "", lockErr
-		}
-		if err := requirePhotoVehicle(ctx, tx, input.GroupID, input.VehicleID); err != nil {
-			return "", err
-		}
 	}
 	if template != nil {
 		var current editablePhotoTemplate
@@ -603,9 +684,9 @@ func (s *VehicleGroupPhotoService) saveEditablePhoto(ctx context.Context, input 
 	}
 	var previousID string
 	if common {
-		err = tx.QueryRow(ctx, `SELECT media_asset_id FROM public.vehicle_group_common_photos WHERE vehicle_group_id = $1 AND slot = $2`, input.GroupID, input.Slot).Scan(&previousID)
+		err = tx.QueryRow(ctx, `SELECT media_asset_id FROM public.vehicle_group_common_photos WHERE vehicle_group_id = $1 AND glass_kind = $2 AND slot = $3`, input.GroupID, input.GlassKind, input.Slot).Scan(&previousID)
 	} else {
-		err = tx.QueryRow(ctx, `SELECT media_asset_id FROM public.vehicle_group_vehicle_photos WHERE vehicle_group_id = $1 AND vehicle_group_body_id = $2 AND slot = $3`, input.GroupID, input.VehicleID, input.Slot).Scan(&previousID)
+		err = tx.QueryRow(ctx, `SELECT media_asset_id FROM public.vehicle_group_vehicle_photos WHERE vehicle_group_id = $1 AND photo_variant_id = $2 AND slot = $3`, input.GroupID, input.VehicleID, input.Slot).Scan(&previousID)
 	}
 	if err != nil && !errors.Is(err, ds.ErrNoRows) {
 		return "", err
@@ -620,17 +701,17 @@ func (s *VehicleGroupPhotoService) saveEditablePhoto(ctx context.Context, input 
 	}
 	if common {
 		_, err = tx.Exec(ctx, `
-			INSERT INTO public.vehicle_group_common_photos(vehicle_group_id, slot, media_asset_id, template_code, source_item_id, logo, source_item_ids, settings)
-			VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb)
-			ON CONFLICT (vehicle_group_id, slot) DO UPDATE SET
+			INSERT INTO public.vehicle_group_common_photos(vehicle_group_id, glass_kind, slot, media_asset_id, template_code, source_item_id, logo, source_item_ids, settings)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9::jsonb)
+			ON CONFLICT (vehicle_group_id, glass_kind, slot) DO UPDATE SET
 				media_asset_id = EXCLUDED.media_asset_id, template_code = EXCLUDED.template_code,
 				source_item_id = EXCLUDED.source_item_id, logo = EXCLUDED.logo, source_item_ids = EXCLUDED.source_item_ids, settings = EXCLUDED.settings, generated_at = now()
-		`, input.GroupID, input.Slot, assetID, input.TemplateCode, sourceItemID, input.Logo, photoSourceIDsJSON(input.SourceItemIDs), photoSettingsJSON(input.Settings))
+		`, input.GroupID, input.GlassKind, input.Slot, assetID, input.TemplateCode, sourceItemID, input.Logo, photoSourceIDsJSON(input.SourceItemIDs), photoSettingsJSON(input.Settings))
 	} else {
 		_, err = tx.Exec(ctx, `
-		INSERT INTO public.vehicle_group_vehicle_photos (vehicle_group_id, vehicle_group_body_id, slot, media_asset_id, texts, template_code, source_item_id, logo, settings)
+		INSERT INTO public.vehicle_group_vehicle_photos (vehicle_group_id, photo_variant_id, slot, media_asset_id, texts, template_code, source_item_id, logo, settings)
 		VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $8, $9::jsonb)
-		ON CONFLICT (vehicle_group_id, vehicle_group_body_id, slot) DO UPDATE SET
+		ON CONFLICT (vehicle_group_id, photo_variant_id, slot) DO UPDATE SET
 			media_asset_id = EXCLUDED.media_asset_id, texts = EXCLUDED.texts,
 			template_code = EXCLUDED.template_code, source_item_id = EXCLUDED.source_item_id,
 			logo = EXCLUDED.logo, settings = EXCLUDED.settings, generated_at = now()`, input.GroupID, input.VehicleID, input.Slot, assetID, string(texts), input.TemplateCode, sourceItemID, input.Logo, photoSettingsJSON(input.Settings))
@@ -705,9 +786,11 @@ func (s *VehicleGroupPhotoService) VehicleDelete(ctx context.Context, input Vehi
 	}
 	var previousID string
 	err = pool.Conn().QueryRow(ctx, `
- DELETE FROM public.vehicle_group_vehicle_photos
- WHERE vehicle_group_id = $1 AND vehicle_group_body_id = $2 AND slot = $3
- RETURNING media_asset_id`, input.GroupID, input.VehicleID, input.Slot).Scan(&previousID)
+ DELETE FROM public.vehicle_group_vehicle_photos AS photo
+ USING public.vehicle_group_photo_variants AS variant
+ WHERE photo.vehicle_group_id = $1 AND photo.photo_variant_id = $2 AND photo.slot = $3
+	AND variant.vehicle_group_id = photo.vehicle_group_id AND variant.id = photo.photo_variant_id AND variant.glass_kind = $4
+ RETURNING photo.media_asset_id`, input.GroupID, input.VehicleID, input.Slot, input.GlassKind).Scan(&previousID)
 	s.DB.Release(pool, id)
 	if err != nil && !errors.Is(err, ds.ErrNoRows) {
 		return nil, err
@@ -715,5 +798,5 @@ func (s *VehicleGroupPhotoService) VehicleDelete(ctx context.Context, input Vehi
 	if previousID != "" {
 		s.tryDeleteGeneratedAsset(ctx, previousID)
 	}
-	return s.VehiclePhotos(ctx, input.GroupID)
+	return s.VehiclePhotos(ctx, VehicleGroupPhotoScopeInput{GroupID: input.GroupID, GlassKind: input.GlassKind})
 }

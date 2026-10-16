@@ -14,6 +14,8 @@ import (
 
 // Upsert inserts or updates a resolved product and returns its database ID.
 // The caller controls the surrounding transaction.
+// Manually maintained fields such as original_brand and processing_comment are
+// deliberately excluded from both the parser candidate and the conflict update.
 func Upsert(
 	ctx context.Context,
 	conn ds.Conn,

@@ -71,6 +71,7 @@ CREATE OR REPLACE VIEW public.products_list AS
 			glass_change.name,
 			product.processing_comment
 		) AS search_column
+		,product.original_brand
 	FROM public.products AS product
 	LEFT JOIN public.products_agc AS source_agc
 		ON product.product_source = 'agc_catalogue'::public.product_sources

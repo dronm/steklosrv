@@ -30,11 +30,11 @@ def normalize_texts(value: Any) -> dict[str, str]:
 		if not isinstance(text, str):
 			raise RenderError(f"'{field}' must be a string.")
 		text = text.replace("\r\n", "\n").replace("\r", "\n").replace("\t", " ").strip()
-		if len(text) > 2000 or any(ord(character) < 32 and character != "\n" for character in text):
+		if len(text) > 4000 or any(ord(character) < 32 and character != "\n" for character in text):
 			raise RenderError(f"'{field}' is too long or contains unsupported control characters.")
 		result[field] = text
-	if sum(map(len, result.values())) > 5000:
-		raise RenderError("The total text length must not exceed 5000 characters.")
+	if sum(map(len, result.values())) > 20000:
+		raise RenderError("The total text length must not exceed 20000 characters.")
 	return result
 
 

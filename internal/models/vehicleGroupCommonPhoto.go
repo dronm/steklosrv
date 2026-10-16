@@ -6,6 +6,7 @@ import (
 )
 
 type VehicleGroupCommonPhoto struct {
+	GlassKind     string                  `json:"glass_kind"`
 	Slot          string                  `json:"slot"`
 	MediaAssetID  string                  `json:"media_asset_id"`
 	SourceItemID  *int64                  `json:"source_item_id"`
@@ -23,6 +24,7 @@ type VehicleGroupCommonPhoto struct {
 
 type VehicleGroupCommonPhotos struct {
 	VehicleGroupID  int                              `json:"vehicle_group_id"`
+	GlassKind       string                           `json:"glass_kind"`
 	Photos          []VehicleGroupCommonPhoto        `json:"photos"`
 	EquipmentLabels []string                         `json:"equipment_labels"`
 	BrandDefaults   *VehicleGroupBrandPhotoSelection `json:"brand_defaults"`

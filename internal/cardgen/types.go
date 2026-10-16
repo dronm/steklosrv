@@ -75,6 +75,8 @@ type Input struct {
 	GlassChangeName             string
 	VehicleApplicability        []string
 	VehicleApplicabilityDetails []string
+	VehicleBrandNames           []string
+	SourceTechData              string
 	ApplicabilityAnnotations    []ApplicabilityAnnotation
 	OriginalNumbers             []OriginalNumber
 	BrandArticles               []BrandArticle
@@ -131,6 +133,19 @@ type BrandArticle struct {
 type Output struct {
 	Title       string
 	Description string
+}
+
+// RenderedBlock preserves the identity and ordering of a rendered template
+// block so consumers can place its text in a structured card section. Text
+// contains the same line breaks used by Render; SeparatorBefore applies only
+// when joining this block after another block in the same output field.
+type RenderedBlock struct {
+	ID              int    `json:"id"`
+	Code            string `json:"code"`
+	OutputField     string `json:"output_field"`
+	SortOrder       int    `json:"sort_order"`
+	SeparatorBefore string `json:"separator_before"`
+	Text            string `json:"text"`
 }
 
 // HasFeature reports whether a normalized product feature is enabled.

@@ -1,6 +1,6 @@
 # Vehicle group photos
 
-For the per-vehicle block identity, API and migration, see [vehicle photo storage](vehicle-group-vehicle-photos-migration.md). Blocks repeat the expanded Bodies analogue vehicles, not prefixes.
+For stable vehicle variants, glass-kind scope, retained archives and migrations 166–168, see [vehicle photo storage](vehicle-group-vehicle-photos-migration.md). Variant subtabs use the current owner and glass kind’s live distributed subgroup/body targets, then combine restylings and covered body years (subgroup years when no body is covered); WD absorbs covered regional records within each vehicle and glass/body scope.
 
 For the vehicle sections **ГЛАВНОЕ ФОТО**, **ФОТО АВТО (справочник)** and **ФОТО АВТО (клиенты)**, see [vehicle photo rendering](vehicle-group-photo-rendering.md). Those sections use server-resolved [predefined templates](vehicle-group-predefined-photo-templates.md) and Python renderers.
 

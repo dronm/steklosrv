@@ -40,6 +40,7 @@ type ProductList struct {
 	ProductBrand                Ref                  `json:"product_brand"`
 	OriginalProductBrandID      *int                 `json:"original_product_brand_id"`
 	OriginalProductBrand        *Ref                 `json:"original_product_brand"`
+	OriginalBrand               *string              `json:"original_brand"`
 	PrimaryOriginalNum          *string              `json:"primary_original_num"`
 	ProductClassDescr           string               `json:"product_class_descr"`
 	SupplierID                  int                  `json:"supplier_id"`

@@ -62,6 +62,10 @@ func (s *ProductVehicleGroupService) Delete(ctx context.Context, id int) (wmodel
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
+	if err := lockPhotoVariantSources(ctx, tx); err != nil {
+		return wmodels.RowsAffectedResponse{}, err
+	}
+
 	var distributionID int
 	if err := tx.QueryRow(ctx, `
 		SELECT distribution_id

@@ -12,7 +12,7 @@ const vehicleGroupBodyRelation = "public.vehicle_group_bodies"
 type VehicleGroupBody struct {
 	ID                    int       `json:"id" primaryKey:"true" srvCalc:"true"`
 	VehicleGroupVariantID int       `json:"vehicle_group_variant_id" required:"true"`
-	BodyTypeCode          *string   `json:"body_type_code"`
+	VehicleBodyTypeID     *int      `json:"vehicle_body_type_id" min:"1" max:"2147483647"`
 	SeriesCodes           []string  `json:"series_codes"`
 	IndexCodes            []string  `json:"index_codes"`
 	YearFrom              int       `json:"year_from" required:"true"`

@@ -1,0 +1,12 @@
+BEGIN;
+
+DROP TRIGGER vehicle_group_photo_variants_invalidate ON public.product_vehicle_groups;
+DROP TRIGGER vehicle_group_photo_variants_invalidate ON public.product_vehicle_group_variants;
+DROP TRIGGER vehicle_group_photo_variants_invalidate ON public.product_vehicle_group_bodies;
+DROP TRIGGER vehicle_group_photo_variants_invalidate ON public.vehicle_group_product_distributions;
+DROP TRIGGER vehicle_group_photo_variants_invalidate ON public.products;
+DROP TRIGGER vehicle_group_photo_variants_invalidate ON public.product_kinds;
+
+UPDATE public.vehicle_group_photo_variant_revision SET revision = revision + 1 WHERE singleton;
+
+COMMIT;

@@ -38,19 +38,23 @@ type vehicleGroupBodyAnalogueDBRow struct {
 	BodyYearFrom         *int
 	BodyYearTo           *int
 	BodyName             *string
-	BodyTypeCode         *string
+	BodyTypeID           *int
 	BodyTypeName         *string
+	BodyTypeTitle        *string
+	BodyTypeDescription  *string
 }
 
 type vehicleGroupBodyAnalogueBody struct {
-	ID           int
-	SeriesCodes  []string
-	IndexCodes   []string
-	YearFrom     int
-	YearTo       *int
-	Name         string
-	BodyTypeCode string
-	BodyTypeName string
+	ID                  int
+	SeriesCodes         []string
+	IndexCodes          []string
+	YearFrom            int
+	YearTo              *int
+	Name                string
+	BodyTypeID          *int
+	BodyTypeName        string
+	BodyTypeTitle       string
+	BodyTypeDescription string
 }
 
 type vehicleGroupBodyAnalogueSource struct {
@@ -191,8 +195,10 @@ func loadVehicleGroupBodyAnalogues(ctx context.Context, conn vehicleGroupAnalogu
 			body.year_from AS body_year_from,
 			body.year_to AS body_year_to,
 			body.name AS body_name,
-			body.body_type_code,
-			COALESCE(body_type.name, body_type_item.name) AS body_type_name
+			body.vehicle_body_type_id,
+			body_type.name AS body_type_name,
+			body_type.title AS body_type_title,
+			body_type.description AS body_type_description
 		FROM connected_variants AS connected
 		JOIN target_variants AS target
 			ON target.id = connected.target_variant_id
@@ -215,10 +221,7 @@ func loadVehicleGroupBodyAnalogues(ctx context.Context, conn vehicleGroupAnalogu
 			ON body.vehicle_group_variant_id = source_variant.id
 			AND body.is_active
 		LEFT JOIN public.vehicle_body_types AS body_type
-			ON body_type.code = body.body_type_code
-		LEFT JOIN public.catalogue_items AS body_type_item
-			ON body_type_item.group_code = 'body_type'
-			AND body_type_item.item_code = body.body_type_code
+			ON body_type.id = body.vehicle_body_type_id
 		WHERE source_variant.is_active
 		ORDER BY
 			target.is_base DESC,
@@ -266,8 +269,10 @@ func loadVehicleGroupBodyAnalogues(ctx context.Context, conn vehicleGroupAnalogu
 			&row.BodyYearFrom,
 			&row.BodyYearTo,
 			&row.BodyName,
-			&row.BodyTypeCode,
+			&row.BodyTypeID,
 			&row.BodyTypeName,
+			&row.BodyTypeTitle,
+			&row.BodyTypeDescription,
 		); err != nil {
 			return nil, fmt.Errorf("scan vehicle group body analogue row: %w", err)
 		}
@@ -291,14 +296,16 @@ func loadVehicleGroupBodyAnalogues(ctx context.Context, conn vehicleGroupAnalogu
 
 		if row.BodyID != nil && row.BodyYearFrom != nil {
 			source.Bodies = append(source.Bodies, vehicleGroupBodyAnalogueBody{
-				ID:           *row.BodyID,
-				SeriesCodes:  splitVehicleGroupBodyAnalogueCodes(row.BodySeriesCodes),
-				IndexCodes:   splitVehicleGroupBodyAnalogueCodes(row.BodyIndexCodes),
-				YearFrom:     *row.BodyYearFrom,
-				YearTo:       row.BodyYearTo,
-				Name:         stringValue(row.BodyName),
-				BodyTypeCode: stringValue(row.BodyTypeCode),
-				BodyTypeName: stringValue(row.BodyTypeName),
+				ID:                  *row.BodyID,
+				SeriesCodes:         splitVehicleGroupBodyAnalogueCodes(row.BodySeriesCodes),
+				IndexCodes:          splitVehicleGroupBodyAnalogueCodes(row.BodyIndexCodes),
+				YearFrom:            *row.BodyYearFrom,
+				YearTo:              row.BodyYearTo,
+				Name:                stringValue(row.BodyName),
+				BodyTypeID:          row.BodyTypeID,
+				BodyTypeName:        stringValue(row.BodyTypeName),
+				BodyTypeTitle:       stringValue(row.BodyTypeTitle),
+				BodyTypeDescription: stringValue(row.BodyTypeDescription),
 			})
 		}
 	}
@@ -630,7 +637,7 @@ func formatVehicleGroupBodyAnalogueVehicle(
 	if bodyText := formatVehicleGroupBodyAnalogueBody(source, body); bodyText != "" {
 		parts = append(parts, "в кузове "+bodyText)
 	}
-	if bodyType := formatVehicleGroupBodyAnalogueBodyType(body.BodyTypeCode, body.BodyTypeName); bodyType != "" {
+	if bodyType := formatVehicleGroupBodyAnalogueBodyType(body); bodyType != "" {
 		parts = append(parts, bodyType)
 	}
 
@@ -676,26 +683,27 @@ func formatVehicleGroupBodyAnalogueBody(
 	return compactWhitespace(strings.Join(nonEmptyStrings([]string{name, code}), " "))
 }
 
-func formatVehicleGroupBodyAnalogueBodyType(code string, name string) string {
-	code = strings.TrimSpace(code)
-	name = strings.TrimSpace(name)
-	if name == "" {
-		return code
+// Expanded applicability uses explanatory text; compact catalogue names remain
+// the reference labels. The article fragment is independent of both displays.
+func formatVehicleGroupBodyAnalogueBodyType(body vehicleGroupBodyAnalogueBody) string {
+	description := strings.TrimSpace(body.BodyTypeDescription)
+	if description == "" {
+		if name := compactWhitespace(body.BodyTypeName); name != "" {
+			return name
+		}
+		return compactWhitespace(body.BodyTypeTitle)
 	}
 
-	if strings.HasPrefix(name, "(") {
-		if closing := strings.Index(name, ")"); closing > 1 {
-			russian := strings.TrimSpace(name[1:closing])
-			latin := strings.TrimSpace(name[closing+1:])
+	if strings.HasPrefix(description, "(") {
+		if closing := strings.Index(description, ")"); closing > 1 {
+			russian := strings.TrimSpace(description[1:closing])
+			latin := strings.TrimSpace(description[closing+1:])
 			if latin != "" && russian != "" {
 				return compactWhitespace(latin + " (" + russian + ")")
 			}
 		}
 	}
-	if code != "" && !strings.Contains(strings.ToLower(name), strings.ToLower(code)) {
-		return compactWhitespace(code + " / " + name)
-	}
-	return compactWhitespace(name)
+	return compactWhitespace(description)
 }
 
 func uniqueTrimmedStrings(values []string) []string {
