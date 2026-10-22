@@ -3,4 +3,5 @@
 package services
 
 func RegisterGeneratedServices() {
+	RegisterProfitRateService()
 }

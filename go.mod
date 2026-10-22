@@ -12,8 +12,9 @@ replace github.com/dronm/session => /home/andrey/go/session
 
 replace github.com/dronm/modelbind => /home/andrey/go/modelbind
 
+replace github.com/dronm/codegen => /home/andrey/go/codegen
+
 require (
-	github.com/dronm/codegen v0.1.0
 	github.com/PuerkitoBio/goquery v1.12.0
 	github.com/dronm/ds/v4 v4.0.0-20260612024620-1d1425e7a834
 	github.com/dronm/modelbind v0.0.0-20260523000716-b9d041d5fc56
@@ -31,6 +32,7 @@ require (
 	github.com/andybalholm/cascadia v1.3.3 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/dgryski/go-rendezvous v0.0.0-20200823014737-9f7001d12a5f // indirect
+	github.com/dronm/codegen v0.1.0 // indirect
 	github.com/gorilla/websocket v1.5.3 // indirect
 	github.com/gosimple/unidecode v1.0.1 // indirect
 	github.com/jackc/pgpassfile v1.0.0 // indirect

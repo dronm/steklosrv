@@ -1,0 +1,122 @@
+name: ProfitRate
+comment: ProfitRate describes an editable profit rate reference entry.
+humanName: profit rate
+humanNamePlural: profit rates
+table:
+  schema: public
+  name: profit_rates
+  comment: Profit rate reference data.
+  checks:
+    - btrim(name) <> ''
+route: /profit-rates
+permissionPrefix: profitRate
+serviceName: ProfitRate
+sessionRequired: true
+crudNotifications: true
+keys:
+  - name: id
+    pathName: id
+    type: int
+fields:
+  - name: id
+    type: int
+    primaryKey: true
+    autoIncrement: true
+    serverGenerated: true
+
+  - name: code
+    type: text
+    required: true
+    comment: Code of the profit rate.
+
+  - name: name
+    type: text
+    required: true
+    comment: Display name of the profit rate.
+
+  - name: profit_percent
+    type: numeric
+    required: true
+    default: 0
+    comment: Profic rate percent value.
+
+  - name: is_active
+    type: bool
+    required: true
+    dbRequired: true
+    default: 'true'
+crud:
+  create: true
+  list: true
+  detail: true
+  update: true
+  delete: true
+permissions:
+  enabled: true
+  grantRoles:
+    - admin
+  descriptions:
+    create: Создание нормы прибыли
+    list: Просмотр списка норм прибыли
+    detail: Просмотр нормы прибыли
+    update: Изменение нормы прибыли
+    delete: Удаление нормы прибыли
+applicationRoute:
+  enabled: true
+  name: profitRates
+  path: /profit-rates
+  description: Нормы прибыли
+  section: Справочники
+  icon: pi pi-profit-rate
+  menuAvailable: true
+menu:
+  enabled: true
+  role: admin
+  caption: Нормы прибыли
+  sortOrder: 10
+  parent:
+    caption: Нормы прибыли
+    sortOrder: 40
+    create: true
+frontend:
+  scaffold: true
+  title: Нормы прибыли
+  list:
+    pageSize: 30
+    editMode: inline
+    columns:
+      - field: id
+        label: ID
+        width: 8rem
+
+      - field: code
+        label: Код
+        width: 16rem
+
+      - field: name
+        label: Наименование
+        width: 32rem
+
+      - field: profit_percent
+        label: "% прибыли"
+        width: 8rem
+
+      - field: is_active
+        label: Активна
+        width: 8rem
+  routes:
+    listName: profitRates
+    createName: profitRateCreate
+    editName: profitRateEdit
+migration:
+  enabled: true
+  indexes:
+    - name: profit_rates_code_idx
+      columns:
+        - code
+    - name: profit_rates_name_idx
+      columns:
+        - lower(name)
+test:
+  enabled: false
+

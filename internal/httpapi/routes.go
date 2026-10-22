@@ -10,6 +10,7 @@ import (
 func BuildRoutes() []webapp.Route {
 	routes := make([]webapp.Route, 0)
 	api := webapp.NewGroup("/api", &routes)
+	registerGeneratedRoutes(&api)
 
 	api.GET(
 		"/health",

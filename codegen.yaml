@@ -1,13 +1,13 @@
 schemaDir: ./schema
 serverRoot: .
-frontendRoot: ../front
+frontendRoot: ../../../dronm-workspace/apps/steklo
 migrationsDir: ./migrations
 
 backend:
   enabled: true
 
 frontend:
-  enabled: false
+  enabled: true
 
 apiTest:
   enabled: true
@@ -24,6 +24,6 @@ migrations:
   createSeq: true
   sequenceWidth: 6
 
-allowManualCollisions: false
+allowManualCollisions: true
 goJsonTagName: json
 goFilterTagName: f
