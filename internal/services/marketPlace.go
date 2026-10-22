@@ -124,7 +124,7 @@ func (s *MarketPlaceService) Delete(ctx context.Context, code string) (wmodels.R
 	return wmodels.RowsAffectedResponse{RowsAffected: rowsAffected}, nil
 }
 
-func (s *MarketPlaceService) Detail(ctx context.Context, code string) (*models.MarketPlace, error) {
+func (s *MarketPlaceService) Detail(ctx context.Context, code string) (*models.MarketPlaceDetail, error) {
 	if s.Session == nil {
 		return nil, apperrors.SessionRequired()
 	}
@@ -135,7 +135,7 @@ func (s *MarketPlaceService) Detail(ctx context.Context, code string) (*models.M
 		return nil, webapp.BadRequest("marketPlace code is required", nil)
 	}
 
-	result, err := webapp.FetchModel(ctx, s.DB, models.MarketPlaceKey{Code: code}, &models.MarketPlace{})
+	result, err := webapp.FetchModel(ctx, s.DB, models.MarketPlaceKey{Code: code}, &models.MarketPlaceDetail{})
 	if err != nil {
 		if errors.Is(err, ds.ErrNoRows) {
 			return nil, webapp.NotFound("marketPlace not found", map[string]any{"code": code})
@@ -146,22 +146,22 @@ func (s *MarketPlaceService) Detail(ctx context.Context, code string) (*models.M
 	return result, nil
 }
 
-func (s *MarketPlaceService) List(ctx context.Context, params modelbind.CollectionParams) (wmodels.CollectionResponse[*models.MarketPlace], error) {
+func (s *MarketPlaceService) List(ctx context.Context, params modelbind.CollectionParams) (wmodels.CollectionResponse[*models.MarketPlaceList], error) {
 	if s.Session == nil {
-		return wmodels.CollectionResponse[*models.MarketPlace]{}, apperrors.SessionRequired()
+		return wmodels.CollectionResponse[*models.MarketPlaceList]{}, apperrors.SessionRequired()
 	}
 	if err := s.requireDB(); err != nil {
-		return wmodels.CollectionResponse[*models.MarketPlace]{}, err
+		return wmodels.CollectionResponse[*models.MarketPlaceList]{}, err
 	}
 
-	rows, total, err := webapp.FetchCollectionModel(ctx, s.DB, &models.MarketPlace{}, params)
+	rows, total, err := webapp.FetchCollectionModel(ctx, s.DB, &models.MarketPlaceList{}, params)
 	if err != nil {
-		return wmodels.CollectionResponse[*models.MarketPlace]{}, fmt.Errorf("fetch marketPlace collection: %w", err)
+		return wmodels.CollectionResponse[*models.MarketPlaceList]{}, fmt.Errorf("fetch marketPlace collection: %w", err)
 	}
 
-	return wmodels.CollectionResponse[*models.MarketPlace]{
-		Rows:  rows,
-		Agg: total,
+	return wmodels.CollectionResponse[*models.MarketPlaceList]{
+		Rows: rows,
+		Agg:  total,
 	}, nil
 }
 
