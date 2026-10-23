@@ -64,14 +64,18 @@ func validatePhotoOptionContext(input *VehicleGroupEditablePhotoInput, optionCon
 	if optionContext == nil || optionContext.ProductCount == 0 {
 		return webapp.BadRequest("Сначала распределите товары в группу, чтобы определить опции фото.", nil)
 	}
-	if input.OptionSignature != "" && input.OptionSignature != optionContext.Signature {
+	signature := optionContext.Signature
+	if input.OptionSignature != "" && input.OptionSignature != signature {
 		return webapp.Conflict("Опции товаров изменились. Обновите вкладку «Фото» и повторите обработку.", nil)
 	}
-	input.OptionContextSignature = optionContext.Signature
+	input.OptionContextSignature = signature
 	return nil
 }
 
 func savePhotoOptionDependency(input *VehicleGroupEditablePhotoInput, optionContext *models.VehicleGroupPhotoOptionContext) error {
+	if input.Slot == "options_external" {
+		input.Labels = nil
+	}
 	dependency := newPhotoOptionDependency(input.Slot, input.Labels, input.BrandSelection, optionContext)
 	if equipmentPhotoSlot(input.Slot) {
 		// Editable captions are presentation text, not catalogue option identities.
@@ -92,6 +96,12 @@ func savePhotoOptionDependency(input *VehicleGroupEditablePhotoInput, optionCont
 	}
 	if equipmentPhotoSlot(input.Slot) {
 		settings["editable_captions"] = json.RawMessage("true")
+	}
+	if input.Slot == "options_external" {
+		delete(settings, "labels")
+		delete(settings, "outside_caption_codes")
+		delete(settings, "editable_captions")
+		settings["rendering_mode"] = json.RawMessage(`"logo_only"`)
 	}
 	encoded, err := json.Marshal(dependency)
 	if err != nil {
@@ -167,7 +177,8 @@ func recheckPhotoOptions(ctx context.Context, tx ds.Tx, input VehicleGroupEditab
 	if err != nil {
 		return err
 	}
-	if optionContext.ProductCount == 0 || optionContext.Signature != input.OptionContextSignature {
+	signature := optionContext.Signature
+	if optionContext.ProductCount == 0 || signature != input.OptionContextSignature {
 		return webapp.Conflict("Опции товаров изменились во время обработки. Обновите вкладку «Фото» и повторите обработку.", nil)
 	}
 	if needsReview, reasons := photoOptionReview(input.Slot, input.Settings, optionContext); needsReview {
@@ -193,6 +204,9 @@ func closeEditablePhotoInputs(input VehicleGroupEditablePhotoInput) {
 func (s *VehicleGroupPhotoService) prepareExtendedCommonPhoto(ctx context.Context, input *VehicleGroupEditablePhotoInput) error {
 	if err := s.ready(); err != nil {
 		return err
+	}
+	if input.Slot == "options_external" {
+		input.Labels = nil
 	}
 	isCollage := strings.HasPrefix(input.Slot, "equipment_collage_")
 	if !isCollage && len(input.Components) > 0 {

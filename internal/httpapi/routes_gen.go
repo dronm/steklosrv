@@ -5,5 +5,6 @@ package httpapi
 import "github.com/dronm/webapp"
 
 func registerGeneratedRoutes(api *webapp.Group) {
+	glassFeatureTitleVariantRoutes(api)
 	profitRateRoutes(api)
 }

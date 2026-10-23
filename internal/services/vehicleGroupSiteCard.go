@@ -330,6 +330,9 @@ func (s *VehicleGroupPhotoService) loadSiteCardPhotos(ctx context.Context, tx ds
 		if err := rows.Scan(&image.SourceScope, &vehicleID, &bindingID, &image.Slot, &image.MediaAssetID, &path, &image.GeneratedAt, &settings); err != nil {
 			return nil, err
 		}
+		if image.SourceScope == "common" && image.Slot == "options_external" && !outsidePhotoApplicable(optionContext) {
+			continue
+		}
 		image.ImageURL, image.ReviewReasons = s.Assets.publicURL(path), []string{}
 		if image.SourceScope == "vehicle" || image.SourceScope == "common" {
 			_, image.ReviewReasons = photoOptionReview(image.Slot, settings, optionContext)

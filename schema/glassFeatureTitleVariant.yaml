@@ -1,0 +1,178 @@
+name: GlassFeatureTitleVariant
+comment: GlassFeatureTitleVariant stores one wording alternative for a glass feature in a marketplace title.
+humanName: glass feature title variant
+humanNamePlural: glass feature title variants
+
+table:
+  schema: public
+  name: glass_feature_title_variants
+  comment: Editable wording alternatives used when composing marketplace titles.
+  checks:
+    - btrim(title_variant) <> ''
+    - sort_order >= 0
+
+route: /glass-feature-title-variants
+permissionPrefix: glassFeatureTitleVariant
+serviceName: GlassFeatureTitleVariant
+sessionRequired: true
+crudNotifications: true
+
+keys:
+  - name: id
+    pathName: id
+    type: int
+
+fields:
+  - name: id
+    type: int
+    primaryKey: true
+    autoIncrement: true
+    serverGenerated: true
+
+  - name: glass_feature_code
+    type: text
+    required: true
+    dbRequired: true
+    filter: glass_feature_code
+    alias: Особенность стекла
+    references:
+      schema: public
+      table: glass_features
+      column: code
+      onDelete: RESTRICT
+      onUpdate: CASCADE
+
+  - name: title_variant
+    type: text
+    required: true
+    dbRequired: true
+    filter: title_variant
+    alias: Вариант заголовка
+
+  - name: sort_order
+    type: int
+    required: true
+    dbRequired: true
+    default: '0'
+    valibot: 'v.pipe(IntSchema, v.minValue(0, t("validation.minVal", { minVal: 0 })))'
+    alias: Приоритет
+    comment: Lower values are preferred when selecting wording alternatives.
+
+list:
+  model: GlassFeatureTitleVariantList
+  table:
+    schema: public
+    name: glass_feature_title_variants_list
+  fields:
+    - name: id
+      type: int
+      primaryKey: true
+
+    - name: glass_feature_code
+      type: text
+      required: true
+      filter: glass_feature_code
+
+    - name: title_variant
+      type: text
+      required: true
+      filter: title_variant
+
+    - name: sort_order
+      type: int
+      required: true
+      valibot: 'v.pipe(IntSchema, v.minValue(0, t("validation.minVal", { minVal: 0 })))'
+
+    - name: glass_feature
+      type: jsonb
+      # A new inline draft has no selected reference yet.
+      nullable: true
+      goType: '*CodeRef'
+      tsType: 'Reference<{ code: string }> | null'
+      tsDtoType: 'Reference<{ code: string }> | null'
+      valibotDto: 'v.nullable(v.object({ keys: v.object({ code: v.string() }), descr: v.string() }))'
+      valibotModel: 'v.nullable(v.object({ keys: v.object({ code: v.string() }), descr: v.string() }))'
+
+crud:
+  create: true
+  list: true
+  detail: true
+  update: true
+  delete: true
+
+permissions:
+  enabled: true
+  grantRoles:
+    - admin
+  descriptions:
+    create: Создание варианта заголовка
+    list: Просмотр списка вариантов заголовков
+    detail: Просмотр варианта заголовка
+    update: Изменение варианта заголовка
+    delete: Удаление варианта заголовка
+
+applicationRoute:
+  enabled: true
+  name: glassFeatureTitleVariants
+  path: /glass-feature-title-variants
+  description: Варианты заголовков
+  section: Справочники
+  icon: pi pi-align-left
+  menuAvailable: true
+
+menu:
+  enabled: false
+
+frontend:
+  scaffold: true
+  title: Варианты заголовков
+  listTypeImports:
+    - from: '@/types/reference'
+      names:
+        - Reference
+      typeOnly: true
+  form:
+    enabled: false
+  list:
+    pageSize: 30
+    editMode: inline
+    columns:
+      - field: id
+        label: ID
+        width: 7rem
+        editable: false
+
+      - field: glass_feature_code
+        label: Особенность стекла
+        width: 18rem
+        editable: true
+        reference:
+          name: glassFeatureReference
+          import: '@/references/glassFeatureReferences'
+          field: glass_feature
+        sortField: "glass_feature->>'descr'"
+
+      - field: title_variant
+        label: Вариант заголовка
+        width: 34rem
+        editable: true
+
+      - field: sort_order
+        label: Приоритет
+        width: 9rem
+        editable: true
+        dataType: number
+        align: right
+        editorProps:
+          min: 0
+          maxFractionDigits: 0
+  routes:
+    listName: glassFeatureTitleVariants
+
+# Manual migration 000179 owns the table, list view, constraints, permissions,
+# application route, and seeded workbook wording. Do not generate a second DDL migration.
+migration:
+  enabled: false
+
+test:
+  enabled: false

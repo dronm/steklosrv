@@ -39,7 +39,7 @@ func TestPhotoSectionContentUsesSlotSpecificRendering(t *testing.T) {
 	}{
 		{slot: "main", mode: "main", texts: []string{"glass", "car", "years", "ru", "options"}, wantTexts: []string{"glass", "car", "years", "ru", "options"}},
 		{slot: "catalog", mode: "catalog", texts: []string{"car", "years", "ru", "", ""}, wantTexts: []string{"car", "years", "ru"}},
-		{slot: "options_external", mode: "options", labels: []string{"ОКНА В ШЁЛКЕ ПОД ОПЦИИ", "Камера: разъём"}, wantLabels: []string{"ОКНА В ШЁЛКЕ ПОД ОПЦИИ", "Камера: разъём"}},
+		{slot: "options_external", mode: "frame", labels: []string{"Ignored legacy label"}},
 		{slot: "options_inside", mode: "options", labels: []string{}, wantLabels: []string{}},
 		{slot: "equipment_10", mode: "equipment", labels: []string{"ФУРНИТУРА / изменённая подпись"}, wantLabels: []string{"ФУРНИТУРА / изменённая подпись"}},
 		{slot: "equipment_1", mode: "equipment"},
@@ -86,7 +86,7 @@ func TestEditableCaptionsRetainWordingIndependentOfOptionIdentity(t *testing.T) 
 }
 
 func TestEditablePhotoCaptionValidationBoundsUnicode(t *testing.T) {
-	input := VehicleGroupEditablePhotoInput{GroupID: 1, GlassKind: "windshield", Slot: "options_external", Texts: []string{"", "", "", "", ""}, Labels: []string{strings.Repeat("Ё", 4000)}}
+	input := VehicleGroupEditablePhotoInput{GroupID: 1, GlassKind: "windshield", Slot: "options_inside", Texts: []string{"", "", "", "", ""}, Labels: []string{strings.Repeat("Ё", 4000)}}
 	if err := validateEditablePhotoProcessInput(input); err != nil {
 		t.Fatalf("valid Unicode caption rejected: %v", err)
 	}

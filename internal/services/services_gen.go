@@ -3,5 +3,6 @@
 package services
 
 func RegisterGeneratedServices() {
+	RegisterGlassFeatureTitleVariantService()
 	RegisterProfitRateService()
 }

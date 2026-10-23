@@ -5,11 +5,42 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 
 	"github.com/dronm/ds/v4"
 	"github.com/dronm/steklomarket/internal/models"
 	"github.com/dronm/webapp"
 )
+
+// Applicability only controls whether the outside-photo section is used. It
+// never provides text to photo composition or removes a persisted photo.
+func outsidePhotoApplicable(optionContext *models.VehicleGroupPhotoOptionContext) bool {
+	if optionContext == nil {
+		return false
+	}
+	if optionContext.FirstProductID != nil && *optionContext.FirstProductID > 0 {
+		for _, option := range optionContext.Options {
+			if option.Code == "silkscreen_windows" && slices.Contains(option.ProductIDs, *optionContext.FirstProductID) {
+				return true
+			}
+		}
+	}
+	for _, option := range optionContext.SummaryOptions {
+		value := strings.TrimSpace(option.Value)
+		switch option.Code {
+		case "rain_light_sensor":
+			if value == "+" || value == "+ ДС" {
+				return true
+			}
+		case "camera_count":
+			if value != "" && value != "-" {
+				return true
+			}
+		}
+	}
+	return false
+}
 
 func commonPhotoMeaning(slot string) (string, bool) {
 	switch slot {
@@ -118,6 +149,9 @@ func (s *VehicleGroupPhotoService) CommonProcess(ctx context.Context, input Vehi
 		return nil, webapp.BadRequest("unknown common photo slot", nil)
 	}
 	input.Texts = []string{"", "", "", "", ""}
+	if input.Slot == "options_external" {
+		input.Labels = nil
+	}
 	if err := validateEditablePhotoProcessInput(input); err != nil {
 		closeEditablePhotoInputs(input)
 		return nil, err

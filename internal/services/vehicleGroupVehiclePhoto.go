@@ -113,7 +113,7 @@ func equipmentPhotoSlot(slot string) bool {
 }
 
 func editablePhotoCaptions(slot string) bool {
-	return slot == "options_external" || slot == "options_inside" || equipmentPhotoSlot(slot)
+	return slot == "options_inside" || equipmentPhotoSlot(slot)
 }
 
 func editablePhotoRenderContent(input VehicleGroupEditablePhotoInput) (string, []string, []string) {
@@ -122,7 +122,9 @@ func editablePhotoRenderContent(input VehicleGroupEditablePhotoInput) (string, [
 		return "main", input.Texts, nil
 	case "catalog":
 		return "catalog", input.Texts[:3], nil
-	case "options_external", "options_inside":
+	case "options_external":
+		return "frame", nil, nil
+	case "options_inside":
 		return "options", nil, input.Labels
 	default:
 		if equipmentPhotoSlot(input.Slot) || len(input.Components) > 0 {
@@ -130,6 +132,18 @@ func editablePhotoRenderContent(input VehicleGroupEditablePhotoInput) (string, [
 		}
 		return "frame", nil, nil
 	}
+}
+
+func editablePhotoNeedsRendering(input VehicleGroupEditablePhotoInput, template *editablePhotoTemplate) bool {
+	if input.Slot == "options_external" {
+		return template != nil
+	}
+	return template != nil || input.Slot == "catalog" || editablePhotoCaptions(input.Slot) || len(input.Components) > 0
+}
+
+func editablePhotoRenderRequest(input VehicleGroupEditablePhotoInput, sourcePath, templatePath string) photocompose.Request {
+	mode, texts, labels := editablePhotoRenderContent(input)
+	return photocompose.Request{Mode: mode, SourcePath: sourcePath, TemplatePath: templatePath, Texts: texts, Labels: labels}
 }
 
 func validateEditablePhotoProcessInput(input VehicleGroupEditablePhotoInput) error {
@@ -371,7 +385,7 @@ func (s *VehicleGroupPhotoService) processEditablePhoto(ctx context.Context, inp
 	if source != nil {
 		metadata["source_item_id"], metadata["source_media_asset_id"] = input.SourceItemID, source.AssetID
 	}
-	if template != nil || input.Slot == "catalog" || editablePhotoCaptions(input.Slot) || len(input.Components) > 0 {
+	if editablePhotoNeedsRendering(input, template) {
 		sourcePath := filepath.Join(work, "source")
 		digest, err := snapshotPhotoInput(ctx, input.Upload.Reader, sourcePath, limit)
 		if err != nil {
@@ -402,14 +416,13 @@ func (s *VehicleGroupPhotoService) processEditablePhoto(ctx context.Context, inp
 		if err != nil {
 			return err
 		}
-		mode, texts, labels := editablePhotoRenderContent(input)
-		layout := ""
+		request := editablePhotoRenderRequest(input, sourcePath, templatePath)
+		mode := request.Mode
 		if mode == "main" {
-			layout = rendering.MainLayoutPath
+			request.LayoutPath = rendering.MainLayoutPath
 		} else if mode == "frame" {
-			layout = rendering.CarLayoutPath
+			request.LayoutPath = rendering.CarLayoutPath
 		}
-		request := photocompose.Request{Mode: mode, SourcePath: sourcePath, TemplatePath: templatePath, Texts: texts, Labels: labels, LayoutPath: layout}
 		if mode == "equipment" {
 			request.SourcePaths = []string{sourcePath}
 			extraComponents := input.Components

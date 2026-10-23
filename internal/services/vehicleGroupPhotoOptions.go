@@ -502,9 +502,13 @@ func photoOptionReview(slot string, settings json.RawMessage, optionContext *mod
 		Labels           []string                                `json:"labels"`
 		Brand            *models.VehicleGroupBrandPhotoSelection `json:"brand"`
 		EditableCaptions bool                                    `json:"editable_captions"`
+		RenderingMode    string                                  `json:"rendering_mode"`
 	}
 	if len(settings) > 0 && json.Unmarshal(settings, &stored) != nil {
 		return true, []string{"Не удалось определить опции обработанного фото."}
+	}
+	if slot == "options_external" && (stored.RenderingMode != "logo_only" || len(stored.Labels) != 0 || stored.EditableCaptions) {
+		return true, []string{"Фото наружных опций обработано с прежними настройками. Повторите обработку без добавления текста."}
 	}
 	dependency := stored.Dependency
 	if equipmentPhotoSlot(slot) && stored.EditableCaptions {
@@ -521,7 +525,7 @@ func photoOptionReview(slot string, settings json.RawMessage, optionContext *mod
 	}
 	switch dependency.Mode {
 	case "all":
-		if dependency.Signature == "" || dependency.Signature != optionContext.Signature {
+		if dependency.Signature == "" || dependency.Signature != expected.Signature {
 			return true, []string{"Изменился состав опций распределённых товаров."}
 		}
 	case "labels":
