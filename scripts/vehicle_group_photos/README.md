@@ -41,6 +41,15 @@ are preserved, the glass is contained in its subject area, and text wraps and
 scales within its configured boxes. `--keep-background` skips this extraction.
 ImageMagick 6 alpha checks do not depend on the version-sensitive `mean.a`.
 
+The backend adds `--preserve-framing` for a source already framed by the editor.
+This keeps the prepared source canvas, including its transparent margins, so
+panning and zooming survive main-photo composition. White pixels connected to
+the border are still removed and existing alpha is retained; the source
+background does not cover the template artwork. Without the flag, the original
+subject-trimming behavior remains unchanged. The flag is valid only for `main`.
+Deploy the updated **entire script directory**, including fonts and layout files,
+with the backend update; an older renderer does not recognize this flag.
+
 ## Catalog photograph with vehicle text
 
 The `catalog` mode prints three editable fields in their supplied order:

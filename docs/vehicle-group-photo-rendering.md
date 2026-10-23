@@ -8,7 +8,7 @@ Vehicle photos use [predefined photo-bank templates](vehicle-group-predefined-ph
 | ФОТО АВТО (справочник) | Photograph fitted into a frame/logo canvas | `logo_template` when Логотип is enabled |
 | ФОТО АВТО (клиенты) | Same frame/logo renderer | `logo_template` when Логотип is enabled |
 
-Rendered results are WebP. Disabling Логотип in either car-photo section keeps the uploaded image as before. Rendering uses Python's standard library and ImageMagick; it does not call AI.
+Rendered results are WebP. Disabling Логотип in either car-photo section still applies the configured output canvas and source framing. Rendering uses Python's standard library and ImageMagick; it does not call AI. See [photo framing](vehicle-group-photo-framing.md) for dimensions, upload/AGC defaults, clipboard input and deployment.
 
 ## Main photo
 

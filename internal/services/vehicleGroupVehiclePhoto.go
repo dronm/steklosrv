@@ -1,7 +1,6 @@
 package services
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -19,6 +18,7 @@ import (
 	"github.com/dronm/ds/v4"
 	"github.com/dronm/steklomarket/internal/models"
 	"github.com/dronm/steklomarket/pkg/photocompose"
+	"github.com/dronm/steklomarket/pkg/photoframe"
 	"github.com/dronm/webapp"
 	"log/slog"
 )
@@ -49,6 +49,7 @@ type VehicleGroupEditablePhotoInput struct {
 	SourceSnapshots        map[int64]editablePhotoSource
 	BankSource             *editablePhotoSource
 	BankUpload             io.Closer
+	Framing                *photoframe.Framing
 }
 
 func validateEditablePhotoInput(input VehicleGroupEditablePhotoInput) error {
@@ -70,7 +71,7 @@ func validateEditablePhotoInput(input VehicleGroupEditablePhotoInput) error {
 			return webapp.BadRequest("Некорректный код шаблона из фотобанка.", nil)
 		}
 	}
-	if input.Texts != nil {
+	if input.Slot != "customer" && input.Texts != nil {
 		if len(input.Texts) != 5 && (input.Slot != "catalog" || len(input.Texts) != 3) {
 			return webapp.BadRequest("five photo text fields are required", nil)
 		}
@@ -97,6 +98,12 @@ func validateEditablePhotoInput(input VehicleGroupEditablePhotoInput) error {
 // The established storage shape has five strings. Catalogue photos expose
 // only the three vehicle fields, in their own order, without changing that shape.
 func normalizeEditablePhotoTexts(input *VehicleGroupEditablePhotoInput) {
+	if input.Slot == "customer" {
+		// Customer photos have no captions. Keep the established storage shape
+		// while ignoring text submitted by older clients.
+		input.Texts = []string{"", "", "", "", ""}
+		return
+	}
 	if input.Slot != "catalog" {
 		return
 	}
@@ -150,7 +157,7 @@ func validateEditablePhotoProcessInput(input VehicleGroupEditablePhotoInput) err
 	if err := validateEditablePhotoInput(input); err != nil {
 		return err
 	}
-	if input.Texts == nil {
+	if input.Slot != "customer" && input.Texts == nil {
 		return webapp.BadRequest("five photo text fields are required", nil)
 	}
 	return nil
@@ -385,24 +392,42 @@ func (s *VehicleGroupPhotoService) processEditablePhoto(ctx context.Context, inp
 	if source != nil {
 		metadata["source_item_id"], metadata["source_media_asset_id"] = input.SourceItemID, source.AssetID
 	}
+	// Snapshot and frame every source, even when text/logo composition is disabled.
+	sourcePath := filepath.Join(work, "source")
+	digest, err := snapshotPhotoInput(ctx, input.Upload.Reader, sourcePath, limit)
+	if err != nil {
+		return err
+	}
+	expectedSource := source
+	if expectedSource == nil {
+		expectedSource = input.BankSource
+	}
+	if expectedSource == nil && len(input.Components) > 0 {
+		if snapshot, exists := input.SourceSnapshots[input.Components[0].SourceItemID]; exists {
+			expectedSource = &snapshot
+		}
+	}
+	if expectedSource != nil && !strings.EqualFold(digest, expectedSource.Checksum) {
+		return webapp.BadRequest("Исходное фото изменилось. Загрузите его заново и повторите обработку.", nil)
+	}
+	framing := sourceFraming(input.Framing, expectedSource != nil)
+	if len(input.Components) > 0 {
+		framing = sourceFraming(input.Components[0].Framing, input.Components[0].SourceItemID > 0)
+	}
+	sourceFormat, err := s.sourcePhotoFormat(input.Slot)
+	if err != nil {
+		return err
+	}
+	framed, err := s.framePhotoWithFormat(ctx, sourcePath, framing, sourceFormat)
+	if err != nil {
+		return err
+	}
+	framedPath := filepath.Join(work, "framed-source.webp")
+	if err := os.WriteFile(framedPath, framed.Data, 0o600); err != nil {
+		return err
+	}
+	rawPaths := []string{sourcePath}
 	if editablePhotoNeedsRendering(input, template) {
-		sourcePath := filepath.Join(work, "source")
-		digest, err := snapshotPhotoInput(ctx, input.Upload.Reader, sourcePath, limit)
-		if err != nil {
-			return err
-		}
-		expectedSource := source
-		if expectedSource == nil {
-			expectedSource = input.BankSource
-		}
-		if expectedSource == nil && len(input.Components) > 0 {
-			if snapshot, exists := input.SourceSnapshots[input.Components[0].SourceItemID]; exists {
-				expectedSource = &snapshot
-			}
-		}
-		if expectedSource != nil && !strings.EqualFold(digest, expectedSource.Checksum) {
-			return webapp.BadRequest("Исходное фото AGC изменилось. Загрузите его заново и повторите обработку.", nil)
-		}
 		rendering := s.ImagesConfig.VehicleGroupPhotos.PhotoRendering
 		timeout, err := rendering.TimeoutDuration()
 		if err != nil {
@@ -416,7 +441,8 @@ func (s *VehicleGroupPhotoService) processEditablePhoto(ctx context.Context, inp
 		if err != nil {
 			return err
 		}
-		request := editablePhotoRenderRequest(input, sourcePath, templatePath)
+		request := editablePhotoRenderRequest(input, framedPath, templatePath)
+		request.PreserveFraming = input.Slot == "main"
 		mode := request.Mode
 		if mode == "main" {
 			request.LayoutPath = rendering.MainLayoutPath
@@ -424,7 +450,7 @@ func (s *VehicleGroupPhotoService) processEditablePhoto(ctx context.Context, inp
 			request.LayoutPath = rendering.CarLayoutPath
 		}
 		if mode == "equipment" {
-			request.SourcePaths = []string{sourcePath}
+			request.SourcePaths = []string{framedPath}
 			extraComponents := input.Components
 			if len(extraComponents) > 0 {
 				extraComponents = extraComponents[1:]
@@ -438,7 +464,17 @@ func (s *VehicleGroupPhotoService) processEditablePhoto(ctx context.Context, inp
 				if snapshot, exists := input.SourceSnapshots[component.SourceItemID]; exists && digest != snapshot.Checksum {
 					return webapp.BadRequest("Фото AGC изменилось. Повторите обработку.", nil)
 				}
-				request.SourcePaths = append(request.SourcePaths, componentPath)
+				rawPaths = append(rawPaths, componentPath)
+				componentFraming := sourceFraming(component.Framing, component.SourceItemID > 0)
+				framedComponent, err := s.framePhoto(ctx, componentPath, componentFraming)
+				if err != nil {
+					return err
+				}
+				componentFramedPath := componentPath + ".webp"
+				if err := os.WriteFile(componentFramedPath, framedComponent.Data, 0o600); err != nil {
+					return err
+				}
+				request.SourcePaths = append(request.SourcePaths, componentFramedPath)
 			}
 		}
 		result, err := renderer.Render(ctx, request)
@@ -448,16 +484,60 @@ func (s *VehicleGroupPhotoService) processEditablePhoto(ctx context.Context, inp
 			}
 			return editablePhotoRenderError(err)
 		}
-		input.Upload.Reader = bytes.NewReader(result.Data)
-		input.Upload.FileName = fmt.Sprintf("vehicle-%d-%s.webp", input.VehicleID, input.Slot)
-		input.Upload.ContentType, input.Upload.SizeBytes = "image/webp", int64(len(result.Data))
+		framed = &photoframe.Result{Data: result.Data, Width: result.Width, Height: result.Height}
+		format := s.photoOutputFormat()
+		if result.Width != format.Width || result.Height != format.Height {
+			// Fit the completed composition as a whole; never crop its text or logo.
+			framed, err = s.normalizePhotoBytes(ctx, work, result.Data)
+			if err != nil {
+				return err
+			}
+		}
 		metadata["processing"], metadata["render_mode"] = "python_"+mode, mode
 		if template != nil {
 			metadata["template_code"], metadata["template_media_asset_id"], metadata["template_checksum_sha256"] = template.Code, template.AssetID, template.Checksum
 		}
-		metadata["source_checksum_sha256"] = digest
-		metadata["render_width"], metadata["render_height"] = result.Width, result.Height
+	} else {
+		metadata["processing"] = "framed"
 	}
+	originalInput := input
+	input.Upload = framedUpload(input.Upload, framed)
+	metadata["source_checksum_sha256"] = digest
+	metadata["render_width"], metadata["render_height"], metadata["framing"] = framed.Width, framed.Height, framing
+	metadata["source_frame_format"] = sourceFormat
+	originalIDs, originalURLs := make([]string, 0), make([]string, 0)
+	createdOriginalIDs := make([]string, 0)
+	originalsPublished := false
+	defer func() {
+		if !originalsPublished {
+			for _, id := range createdOriginalIDs {
+				s.cleanupGeneratedPhotoAsset(id)
+			}
+		}
+	}()
+	for index, filename := range rawPaths {
+		var originalID, originalURL string
+		if len(input.Components) > 0 {
+			if snapshot, exists := input.SourceSnapshots[input.Components[index].SourceItemID]; exists {
+				originalID, originalURL = snapshot.AssetID, s.Assets.publicURL(snapshot.StoredPath)
+			}
+		} else if expectedSource != nil {
+			originalID, originalURL = expectedSource.AssetID, s.Assets.publicURL(expectedSource.StoredPath)
+		}
+		if originalID == "" {
+			// Retain the original upload for future edits; the final result is separate.
+			originalID, originalURL, err = s.savePhotoOriginal(ctx, filename, originalInput, index)
+			if err != nil {
+				return err
+			}
+			createdOriginalIDs = append(createdOriginalIDs, originalID)
+		}
+		originalIDs, originalURLs = append(originalIDs, originalID), append(originalURLs, originalURL)
+	}
+	if err := framedPhotoSettings(&input, framing, s.photoOutputFormat(), sourceFormat, originalIDs, originalURLs); err != nil {
+		return err
+	}
+	metadata["original_media_asset_ids"] = originalIDs
 	input.Upload.Name = fmt.Sprintf("Vehicle %d %s", input.VehicleID, input.Slot)
 	if _, common := commonPhotoMeaning(input.Slot); common {
 		input.Upload.Name = fmt.Sprintf("Vehicle group %d %s", input.GroupID, input.Slot)
@@ -472,6 +552,7 @@ func (s *VehicleGroupPhotoService) processEditablePhoto(ctx context.Context, inp
 		s.cleanupGeneratedPhotoAsset(asset.ID)
 		return err
 	}
+	originalsPublished = true
 	if previousID != "" {
 		s.cleanupGeneratedPhotoAsset(previousID)
 	}
@@ -632,6 +713,9 @@ func (s *VehicleGroupPhotoService) saveEditablePhoto(ctx context.Context, input 
 		return "", err
 	}
 	_, common := commonPhotoMeaning(input.Slot)
+	if err := lockPhotoOriginals(ctx, tx, input.Settings); err != nil {
+		return "", err
+	}
 	if !common {
 		vehicles, err := ensurePhotoVariants(ctx, tx, input.GroupID, input.GlassKind)
 		if err != nil {

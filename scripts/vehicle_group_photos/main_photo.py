@@ -160,6 +160,7 @@ def render(
 	template: str | Path,
 	layout: str | Path | None = None,
 	keep_background: bool = False,
+	preserve_framing: bool = False,
 	magick: str | None = None,
 ) -> Path:
 	"""Render atomically from the original source; return the absolute output path."""
@@ -196,7 +197,9 @@ def render(
 			)
 		if not im.has_visible_pixels(prepared):
 			raise RenderError("No visible glass subject was found. Use another source or --keep-background.", "SUBJECT_NOT_FOUND")
-		if not keep_background:
+		# A prepared canvas carries the editor's position and scale. Trimming its
+		# transparent margins would recenter the subject and discard that framing.
+		if not keep_background and not preserve_framing:
 			im.trim_transparent_margin(prepared)
 		subject = settings["subject"]
 		im.call(str(prepared), "-resize", f"{subject['width']}x{subject['height']}", str(prepared))

@@ -7,6 +7,7 @@ import (
 
 	"github.com/dronm/steklomarket/internal/models"
 	"github.com/dronm/steklomarket/internal/services"
+	"github.com/dronm/steklomarket/pkg/photoframe"
 	"github.com/dronm/webapp"
 )
 
@@ -35,6 +36,27 @@ func equipmentCollageMultipart(r *http.Request, input services.VehicleGroupEdita
 	if err := json.Unmarshal([]byte(r.FormValue("sources")), &ids); err != nil || len(ids) < 1 || len(ids) > 4 {
 		return nil, webapp.BadRequest("select one to four collage sources", nil)
 	}
+	var framings []*photoframe.Framing
+	if values, exists := r.MultipartForm.Value["framings"]; exists {
+		if len(values) != 1 || len(values[0]) > 4096 {
+			return nil, webapp.BadRequest("invalid collage framings", nil)
+		}
+		var entries []json.RawMessage
+		if err := json.Unmarshal([]byte(values[0]), &entries); err != nil || len(entries) != len(ids) {
+			return nil, webapp.BadRequest("one framing is required per collage source", nil)
+		}
+		for _, entry := range entries {
+			if string(entry) == "null" {
+				framings = append(framings, nil)
+				continue
+			}
+			framing, err := parsePhotoFraming(string(entry))
+			if err != nil {
+				return nil, err
+			}
+			framings = append(framings, framing)
+		}
+	}
 	fail := func() {
 		for _, component := range input.Components {
 			if closer, ok := component.Upload.Reader.(interface{ Close() error }); ok {
@@ -44,6 +66,9 @@ func equipmentCollageMultipart(r *http.Request, input services.VehicleGroupEdita
 	}
 	for index, id := range ids {
 		component := services.EditablePhotoComponent{SourceItemID: id}
+		if len(framings) > 0 {
+			component.Framing = framings[index]
+		}
 		file, header, err := r.FormFile("file_" + strconv.Itoa(index))
 		if err == nil {
 			if id != 0 || header.Size > 24<<20 {

@@ -13,6 +13,9 @@ import (
 )
 
 func vehicleGroupPhotoRoutes(api *webapp.Group) {
+	api.GET("/vehicle-groups/{vehicleGroupID}/photos/format",
+		webapp.WithName("vehicleGroupPhoto.format"), webapp.WithPermission("vehicleGroup.detail"),
+		webapp.WithService("VehicleGroupPhoto", "Format"), webapp.WithBinder(webapp.PathValueBinder[int]("vehicleGroupID")))
 	siteCardRoutes(api)
 	api.GET(
 		"/vehicle-groups/{vehicleGroupID}/site-cards",

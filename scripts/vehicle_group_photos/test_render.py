@@ -205,6 +205,54 @@ class NativeRenderTests(unittest.TestCase):
 		self.assertGreater(pixel[1], 150)
 		self.assertGreater(pixel[0], 90)
 
+	def test_main_preserve_framing_keeps_object_position_and_extracts_white(self) -> None:
+		prepared = self.work / "main-framed-source.png"
+		self.run_native(
+			"-size", "1200x1600", "xc:white", "-fill", "#ee3030",
+			"-draw", "rectangle 100,700 300,900", str(prepared),
+		)
+		texts = self.work / "main-framing-fields.json"
+		texts.write_text(json.dumps(["", "", "", "", ""]), encoding="utf-8")
+		centers: dict[bool, float] = {}
+		for preserve in (False, True):
+			output = self.work / f"main-framing-{preserve}.webp"
+			arguments = [
+				sys.executable, str(ROOT / "render.py"), "--mode", "main",
+				"--source", str(prepared), "--template", str(self.main_template),
+				"--texts", str(texts), "--output", str(output), "--magick", self.magick,
+			]
+			if preserve:
+				arguments.append("--preserve-framing")
+			process = subprocess.run(arguments, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=125)
+			self.assertEqual(process.returncode, 0, process.stderr.decode("utf-8", errors="replace"))
+			self.assertEqual(self.dimensions(output), (1200, 1600))
+			pixels = self.pixels(output)
+			xs = [
+				(index // 3) % 1200 for index in range(0, len(pixels), 3)
+				if pixels[index] > 180 and pixels[index + 1] < 110 and pixels[index + 2] < 110
+			]
+			self.assertGreater(len(xs), 1000, "The glass subject must remain visible.")
+			centers[preserve] = sum(xs) / len(xs)
+			if preserve:
+				# The white source margin must reveal the navy template, rather
+				# than painting the opaque rectangle produced by --keep-background.
+				margin = self.pixels(output, "1x1+380+460")
+				self.assertLess(margin[0], 50)
+				self.assertLess(margin[1], 80)
+				self.assertGreater(margin[2], 60)
+		self.assertAlmostEqual(centers[False], 600, delta=3, msg="Default main rendering must still trim and center the subject.")
+		self.assertLess(centers[True], 500, "Prepared off-center framing was lost.")
+		self.assertGreater(centers[False] - centers[True], 100)
+
+	def test_preserve_framing_flag_is_main_only(self) -> None:
+		process = subprocess.run([
+			sys.executable, str(ROOT / "render.py"), "--mode", "frame",
+			"--source", str(self.source), "--template", str(self.logo),
+			"--output", str(self.work / "invalid-framing.webp"), "--preserve-framing",
+		], stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30)
+		self.assertEqual(process.returncode, 2)
+		self.assertIn(b"--preserve-framing applies only to --mode main", process.stderr)
+
 	def test_main_and_frame_match_optional_baseline(self) -> None:
 		baseline = os.environ.get("STEKLO_RENDER_BASELINE")
 		if not baseline:

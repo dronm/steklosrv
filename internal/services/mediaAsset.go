@@ -254,6 +254,11 @@ func (s *MediaAssetService) ReplaceFile(ctx context.Context, input MediaAssetRep
 		if err := protectSavedSiteCardAssetReplacement(ctx, tx, input.ID); err != nil {
 			return err
 		}
+		if used, err := photoOriginalAssetInUse(ctx, tx, input.ID); err != nil {
+			return err
+		} else if used {
+			return webapp.Conflict("Исходное фото используется сохранённым результатом и не может быть заменено.", nil)
+		}
 		metadata := make(map[string]any)
 		if err := json.Unmarshal(metadataJSON, &metadata); err != nil {
 			return fmt.Errorf("read locked media asset metadata: %w", err)
@@ -455,6 +460,11 @@ func (s *MediaAssetService) Delete(ctx context.Context, id string) (wmodels.Rows
 		return wmodels.RowsAffectedResponse{}, err
 	} else if used {
 		return wmodels.RowsAffectedResponse{}, webapp.Conflict("images used by saved site cards cannot be deleted", map[string]any{"id": id})
+	}
+	if used, err := photoOriginalAssetInUse(ctx, tx, id); err != nil {
+		return wmodels.RowsAffectedResponse{}, err
+	} else if used {
+		return wmodels.RowsAffectedResponse{}, webapp.Conflict("Исходное фото используется сохранённым результатом и не может быть удалено.", nil)
 	}
 
 	var used bool

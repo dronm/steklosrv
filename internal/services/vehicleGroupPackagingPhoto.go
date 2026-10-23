@@ -128,6 +128,10 @@ func (s *VehicleGroupPhotoService) composePackagingPhoto(ctx context.Context, gr
 			"render_width":             result.Width, "render_height": result.Height,
 		},
 	}
+	upload, err = s.normalizeGroupPhotoUpload(ctx, upload)
+	if err != nil {
+		return upload, nil, err
+	}
 	return upload, &packagingPhotoInputs{Source: *photo, Template: *template}, nil
 }
 

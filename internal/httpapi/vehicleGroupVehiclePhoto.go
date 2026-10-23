@@ -12,6 +12,7 @@ import (
 
 	"github.com/dronm/steklomarket/internal/models"
 	"github.com/dronm/steklomarket/internal/services"
+	"github.com/dronm/steklomarket/pkg/photoframe"
 	"github.com/dronm/webapp"
 )
 
@@ -150,6 +151,15 @@ func editablePhotoMultipart(r *http.Request, input services.VehicleGroupEditable
 	if err != nil {
 		return nil, err
 	}
+	if values, exists := r.MultipartForm.Value["framing"]; exists {
+		if len(values) != 1 {
+			return nil, webapp.BadRequest("framing must be supplied once", nil)
+		}
+		input.Framing, err = parsePhotoFraming(values[0])
+		if err != nil {
+			return nil, err
+		}
+	}
 	input.VehicleSignature = strings.TrimSpace(r.FormValue("vehicle_signature"))
 	if input.VehicleSignature != "" {
 		decoded, err := hex.DecodeString(input.VehicleSignature)
@@ -162,7 +172,7 @@ func editablePhotoMultipart(r *http.Request, input services.VehicleGroupEditable
 	if err != nil {
 		return nil, err
 	}
-	if requireTexts {
+	if requireTexts && input.Slot != "customer" {
 		if err := json.Unmarshal([]byte(r.FormValue("texts")), &input.Texts); err != nil {
 			return nil, webapp.BadRequest("invalid photo text fields", nil)
 		}
@@ -249,4 +259,18 @@ func photoOptionSignatureFromRequest(r *http.Request) (string, error) {
 		return "", webapp.BadRequest("invalid photo option signature", nil)
 	}
 	return strings.ToLower(signature), nil
+}
+
+func parsePhotoFraming(raw string) (*photoframe.Framing, error) {
+	if len(raw) > 1024 || strings.TrimSpace(raw) == "null" {
+		return nil, webapp.BadRequest("invalid photo framing", nil)
+	}
+	var framing photoframe.Framing
+	if err := strictPhotoJSON(strings.NewReader(raw), &framing); err != nil {
+		return nil, webapp.BadRequest("invalid photo framing", nil)
+	}
+	if err := services.ValidatePhotoFraming(framing); err != nil {
+		return nil, err
+	}
+	return &framing, nil
 }

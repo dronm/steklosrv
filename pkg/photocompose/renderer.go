@@ -37,6 +37,8 @@ type Request struct {
 	TemplatePath string
 	Texts        []string
 	LayoutPath   string
+	// PreserveFraming keeps the framed source canvas while retaining background masking.
+	PreserveFraming bool
 }
 
 type Result struct {
@@ -140,6 +142,9 @@ func (r *Renderer) Render(ctx context.Context, request Request) (*Result, error)
 	defer os.RemoveAll(work)
 	output := filepath.Join(work, "out.webp")
 	args := []string{filepath.Join(r.config.ScriptsDir, "render.py"), "--mode", request.Mode, "--source", request.SourcePath, "--output", output}
+	if request.Mode == "main" && request.PreserveFraming {
+		args = append(args, "--preserve-framing")
+	}
 	if request.TemplatePath != "" {
 		args = append(args, "--template", request.TemplatePath)
 	}

@@ -299,7 +299,7 @@ func (s *VehicleGroupPhotoService) Process(ctx context.Context, input models.Veh
 		if err != nil {
 			return nil, fmt.Errorf("compose AGC certificate: %w", err)
 		}
-		asset, err := s.Assets.UploadFile(ctx, MediaAssetUploadFileInput{
+		upload := MediaAssetUploadFileInput{
 			Name:        fmt.Sprintf("Certificate for vehicle group %d binding %d", input.VehicleGroupID, input.BindingID),
 			IsActive:    true,
 			FileName:    "certificate.png",
@@ -313,9 +313,25 @@ func (s *VehicleGroupPhotoService) Process(ctx context.Context, input models.Veh
 				"certificate_number": certificateNumber,
 				"certificate_src":    certificateSrc,
 			},
-		})
+		}
+		upload, err = s.normalizeGroupPhotoUpload(ctx, upload)
+		if err != nil {
+			return nil, err
+		}
+		asset, err := s.Assets.UploadFile(ctx, upload)
 		if err != nil {
 			return nil, fmt.Errorf("save composed certificate: %w", err)
+		}
+		assetID, createdAssetID = asset.ID, asset.ID
+	}
+	if createdAssetID == "" {
+		upload, err := s.normalizedBankPhotoUpload(ctx, input.VehicleGroupID, source)
+		if err != nil {
+			return nil, err
+		}
+		asset, err := s.Assets.UploadFile(ctx, upload)
+		if err != nil {
+			return nil, err
 		}
 		assetID, createdAssetID = asset.ID, asset.ID
 	}
@@ -331,8 +347,8 @@ func (s *VehicleGroupPhotoService) Process(ctx context.Context, input models.Veh
 		}
 		return nil, err
 	}
-	if generatedGroupPhoto(previousKind) && previousID != "" && previousID != assetID {
-		s.cleanupGeneratedPhotoAsset(previousID)
+	if previousID != assetID {
+		s.cleanupGroupPhotoAsset(previousID, previousKind)
 	}
 	return s.Detail(ctx, input.VehicleGroupID)
 }
@@ -374,9 +390,7 @@ func (s *VehicleGroupPhotoService) Delete(ctx context.Context, input models.Vehi
 	if err != nil && !errors.Is(err, ds.ErrNoRows) {
 		return nil, fmt.Errorf("clear photo slot: %w", err)
 	}
-	if generatedGroupPhoto(oldKind) && oldID != "" {
-		s.cleanupGeneratedPhotoAsset(oldID)
-	}
+	s.cleanupGroupPhotoAsset(oldID, oldKind)
 	return s.Detail(ctx, input.VehicleGroupID)
 }
 

@@ -12,12 +12,14 @@ import (
 
 	"github.com/dronm/ds/v4"
 	"github.com/dronm/steklomarket/internal/models"
+	"github.com/dronm/steklomarket/pkg/photoframe"
 	"github.com/dronm/webapp"
 )
 
 type EditablePhotoComponent struct {
 	SourceItemID int64
 	Upload       MediaAssetUploadFileInput
+	Framing      *photoframe.Framing
 }
 
 var equipmentFeatureLabels = []struct {

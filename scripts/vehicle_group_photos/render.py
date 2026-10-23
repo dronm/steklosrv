@@ -24,12 +24,15 @@ def main() -> int:
 	parser.add_argument("--texts", type=Path, help="JSON text fields: main five, catalog three, options/equipment caption lines")
 	parser.add_argument("--layout", type=Path, help="Optional main or car layout JSON; defaults are beside this script")
 	parser.add_argument("--keep-background", action="store_true", help="Main only: retain the source background")
+	parser.add_argument("--preserve-framing", action="store_true", help="Main only: retain the prepared canvas geometry while extracting white background")
 	parser.add_argument("--magick", help="ImageMagick 7 magick or ImageMagick 6 convert executable")
 	arguments = parser.parse_args()
 	if arguments.mode in {"main", "catalog"} and arguments.texts is None:
 		parser.error("--texts is required for --mode main or catalog")
 	if arguments.mode != "main" and arguments.keep_background:
 		parser.error("--keep-background applies only to --mode main; frame always retains the background")
+	if arguments.mode != "main" and arguments.preserve_framing:
+		parser.error("--preserve-framing applies only to --mode main")
 	if arguments.mode in {"main", "frame"} and (arguments.template is None or len(arguments.source) != 1):
 		parser.error("main/frame require one source and a template")
 	if arguments.mode in {"catalog", "options"} and len(arguments.source) != 1:
@@ -41,7 +44,7 @@ def main() -> int:
 			result = main_photo.render(
 				arguments.source[0], arguments.output, read_json(arguments.texts),
 				template=arguments.template, layout=arguments.layout,
-				keep_background=arguments.keep_background, magick=arguments.magick,
+				keep_background=arguments.keep_background, preserve_framing=arguments.preserve_framing, magick=arguments.magick,
 			)
 		elif arguments.mode in {"catalog", "options"}:
 			result = caption_photo.render(

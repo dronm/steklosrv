@@ -98,6 +98,37 @@ type VehicleGroupPhotosConfig struct {
 	CertificateVerticalCode   string                           `json:"certificate_vertical_code"`
 	CertificateHorizontalCode string                           `json:"certificate_horizontal_code"`
 	PhotoRendering            VehicleGroupPhotoRenderingConfig `json:"photo_rendering"`
+	Output                    VehicleGroupPhotoOutputConfig    `json:"output"`
+}
+
+// VehicleGroupPhotoOutputConfig is the fixed canvas used for newly processed photos.
+type VehicleGroupPhotoOutputConfig struct {
+	Width      int    `json:"width"`
+	Height     int    `json:"height"`
+	Background string `json:"background"`
+}
+
+func (c VehicleGroupPhotoOutputConfig) WithDefaults() VehicleGroupPhotoOutputConfig {
+	if c == (VehicleGroupPhotoOutputConfig{}) {
+		return VehicleGroupPhotoOutputConfig{Width: 1200, Height: 1600, Background: "#FFFFFF"}
+	}
+	return c
+}
+
+func (c VehicleGroupPhotoOutputConfig) Validate() error {
+	c = c.WithDefaults()
+	if c.Width < 1 || c.Height < 1 || c.Width > 6000 || c.Height > 6000 || int64(c.Width)*int64(c.Height) > 40_000_000 {
+		return fmt.Errorf("product_images.vehicle_group_photos.output dimensions must be positive, at most 6000 per side and 40 million pixels")
+	}
+	if len(c.Background) != 7 || c.Background[0] != '#' {
+		return fmt.Errorf("product_images.vehicle_group_photos.output.background must be #RRGGBB")
+	}
+	for _, value := range c.Background[1:] {
+		if !(value >= '0' && value <= '9' || value >= 'a' && value <= 'f' || value >= 'A' && value <= 'F') {
+			return fmt.Errorf("product_images.vehicle_group_photos.output.background must be #RRGGBB")
+		}
+	}
+	return nil
 }
 
 // UnmarshalJSON accepts the previous rendering key so existing deployment
@@ -278,6 +309,7 @@ func defaultConfig() Config {
 				MagickPath: "convert",
 			},
 			VehicleGroupPhotos: VehicleGroupPhotosConfig{
+				Output: VehicleGroupPhotoOutputConfig{Width: 1200, Height: 1600, Background: "#FFFFFF"},
 				PhotoRendering: VehicleGroupPhotoRenderingConfig{
 					PythonPath: "python3",
 					ScriptsDir: "scripts/vehicle_group_photos",
@@ -341,6 +373,9 @@ func (c Config) Validate() error {
 		return fmt.Errorf("product_images.max_file_size should be positive")
 	}
 	if _, err := c.ProductImages.VehicleGroupPhotos.PhotoRendering.TimeoutDuration(); err != nil {
+		return err
+	}
+	if err := c.ProductImages.VehicleGroupPhotos.Output.Validate(); err != nil {
 		return err
 	}
 	if c.ProductImages.Preview.Enabled {
